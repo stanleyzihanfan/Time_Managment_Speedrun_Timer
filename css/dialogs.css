@@ -1,5 +1,6 @@
 /* Dialogs, sync status, and toast notifications. */
 dialog { background: var(--dialog); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 0; width: min(92vw, 460px); max-height: 90vh; overflow: auto; }
+dialog.wide { width: min(94vw, 720px); }
 dialog::backdrop { background: rgba(8, 12, 20, .65); }
 dialog form, .dlgBody { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 dialog h2 { margin: 0; font-size: 20px; }
@@ -41,3 +42,16 @@ dialog h3 { margin: 10px 0 0; font-size: 16px; }
   .toast { animation: toastIn .18s ease-out; }
   @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 }
+
+/* Dialog header row (title + close) */
+.dlgHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dlgHead h2 { margin: 0; }
+.dlgHead button { padding: 6px 12px; min-height: 36px; font-size: 14px; }
+
+/* Multi-choice dialog buttons (stacked, full width, so labels stay readable) */
+.chooseBtns { display: flex; flex-direction: column; gap: 8px; }
+.chooseBtns button { width: 100%; }
+
+/* Sync activity log */
+.syncLog { margin-top: 8px; max-height: 140px; overflow: auto; font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.syncLog div { padding: 2px 0; }

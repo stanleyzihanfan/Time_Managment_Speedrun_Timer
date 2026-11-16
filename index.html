@@ -24,6 +24,7 @@ try {
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/tags.css">
 <link rel="stylesheet" href="css/dialogs.css">
+<link rel="stylesheet" href="css/features.css">
 <link rel="stylesheet" href="css/responsive.css">
 </head>
 <body>
@@ -61,6 +62,8 @@ try {
   </section>
   <section class="controls secondary">
     <button id="bulkBtn">Select</button>
+    <button id="libraryBtn">Library</button>
+    <button id="analyticsBtn">Analytics</button>
     <button id="resetTimesBtn">Reset times</button>
     <button id="resetRunBtn" class="danger">Reset run</button>
     <button id="popBtn" hidden>Pop out</button>
@@ -69,11 +72,14 @@ try {
 
   <section id="bulkBar" class="controls bulk" hidden>
     <span id="bulkCount" class="muted">0 selected</span>
-    <button id="bulkAll">Select all</button>
+    <button id="bulkAll">Select all shown</button>
     <button id="bulkDone">Mark done</button>
     <button id="bulkOpen">Reopen</button>
     <button id="bulkReset">Reset time</button>
     <button id="bulkEst">Set estimate</button>
+    <button id="bulkSave">Save to library</button>
+    <button id="bulkCountAct">Don't count</button>
+    <button id="bulkLog">No history</button>
     <button id="bulkDel" class="danger">Delete</button>
   </section>
 
@@ -116,6 +122,9 @@ try {
     <h2 id="taskDlgTitle">Add task</h2>
     <label>Name <input id="taskName" required maxlength="80" autocomplete="off"></label>
     <label>Estimated time (minutes) <input id="taskEst" type="number" min="0" step="any" value="25" required inputmode="decimal"></label>
+    <p id="nameHint" class="notice error" role="alert" hidden></p>
+    <label class="check"><input id="taskActive" type="checkbox" checked> Count towards the plan (and history)</label>
+    <label class="check"><input id="taskLog" type="checkbox" checked> Log this task to history / analytics</label>
 
     <div class="tagEditor">
       <span class="label">Tags</span>
@@ -159,6 +168,81 @@ try {
   </div>
 </dialog>
 
+<dialog id="chooseDlg">
+  <div class="dlgBody">
+    <p id="chooseMsg" class="askMsg"></p>
+    <div id="chooseBtns" class="chooseBtns"></div>
+  </div>
+</dialog>
+
+<dialog id="textDlg">
+  <form id="textForm">
+    <h2 id="textMsg"></h2>
+    <label>Name <input id="textVal" required autocomplete="off"></label>
+    <div class="row">
+      <button type="button" id="textCancel">Cancel</button>
+      <button type="submit" id="textOk" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="libraryDlg" class="wide">
+  <div class="dlgBody">
+    <div class="dlgHead">
+      <h2>Library <span id="libCount" class="muted small"></span></h2>
+      <button type="button" id="libraryClose">Close</button>
+    </div>
+    <p class="muted small">Saved sets are blueprints: names, estimates and tags. Loading merges into tasks you already have, so time you already tracked is never lost.</p>
+    <div class="row wrap">
+      <button id="libSaveCurrent" class="primary">Save current set</button>
+      <button id="libExport">Export library</button>
+      <button id="libImport">Import</button>
+    </div>
+    <input id="libFile" type="file" accept="application/json,.json" hidden>
+    <input id="libSearch" type="search" placeholder="Search saved sets and their tasks" aria-label="Search saved sets" autocomplete="off">
+    <ul id="libList" class="libList"></ul>
+  </div>
+</dialog>
+
+<dialog id="analyticsDlg" class="wide">
+  <div class="dlgBody">
+    <div class="dlgHead">
+      <h2>Analytics</h2>
+      <button type="button" id="anClose">Close</button>
+    </div>
+    <div class="anTabs" role="tablist">
+      <button type="button" class="anTab on" data-tab="tasks" role="tab" aria-selected="true">Per task</button>
+      <button type="button" class="anTab" data-tab="runs" role="tab" aria-selected="false">Runs</button>
+    </div>
+    <div id="anBody"></div>
+    <div class="anExport">
+      <span class="label">Export</span>
+      <div class="row wrap">
+        <select id="anFormat" aria-label="Export format"></select>
+        <select id="anScope" aria-label="What to export"></select>
+        <button id="anExport" class="primary">Download</button>
+        <button id="anClear" class="danger">Delete all history</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="devJsonDlg" class="wide">
+  <div class="dlgBody">
+    <div class="dlgHead">
+      <h2>Dev: raw data</h2>
+      <button type="button" id="devJsonClose">Close</button>
+    </div>
+    <p class="muted small">Edit tasks + timer, library and history as one JSON object. "Apply" validates through the normal sanitizer; a bad file changes nothing.</p>
+    <textarea id="devJson" rows="18" spellcheck="false"></textarea>
+    <p id="devJsonMsg" class="notice" hidden></p>
+    <div class="row wrap">
+      <button id="devJsonReload" type="button">Reload from app</button>
+      <button id="devJsonApply" class="primary" type="button">Apply</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="settingsDlg">
   <div class="dlgBody">
     <h2>Settings</h2>
@@ -180,13 +264,26 @@ try {
       <button id="importBtn">Import from file</button>
     </div>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
+    <label>Run history kept
+      <input id="historyCap" type="number" min="-1" step="1" inputmode="numeric">
+    </label>
+    <p class="muted small">0 or -1 keeps everything forever. Analytics exports live in the Analytics dialog.</p>
 
     <h3>Sync (Firestore)</h3>
     <div id="syncState" class="syncState" data-mode="none">
       <span id="syncPill" class="pill">Not configured</span>
       <span id="syncStatus" class="muted"></span>
     </div>
+    <label class="check"><input id="syncToggle" type="checkbox" checked> Sync on this device</label>
+    <p class="muted small">When off, nothing is read from or written to the cloud - not even on sign-in.</p>
+    <div class="row wrap">
+      <button id="syncNowBtn">Force sync now</button>
+    </div>
     <p id="syncMsg" class="notice" role="status" hidden></p>
+    <details>
+      <summary class="muted">Sync activity</summary>
+      <div id="syncLog" class="syncLog"></div>
+    </details>
     <label>Firebase config
       <textarea id="cfgText" rows="6" spellcheck="false" placeholder='Paste the firebaseConfig object from the Firebase console'></textarea>
     </label>
@@ -204,6 +301,13 @@ try {
     </div>
     <div id="signedBox" hidden class="row wrap">
       <button id="signOutBtn">Sign out</button>
+    </div>
+
+    <h3>Developer</h3>
+    <label class="check"><input id="devModeChk" type="checkbox"> Editable values (dev mode)</label>
+    <p id="devHint" class="muted small"></p>
+    <div id="devJsonRow" class="row wrap" hidden>
+      <button id="devJsonBtn" type="button">Open raw data editor</button>
     </div>
 
     <div class="row"><button id="settingsClose" class="primary">Close</button></div>

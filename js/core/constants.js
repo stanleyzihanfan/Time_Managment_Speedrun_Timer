@@ -1,8 +1,19 @@
 // Storage keys
 export const KEY = "timerOrganizer.v1";
+export const LIB_KEY = "timerOrganizer.library.v1";
+export const RUNS_KEY = "timerOrganizer.runs.v1";
 export const CFG_KEY = "timerOrganizer.firebase";
 export const PREF_KEY = "timerOrganizer.prefs";
 export const PENDING_TOAST_KEY = "timerOrganizer.pendingToast";
+
+// Data format version. Bump when the saved shape changes (sanitize() must understand old data).
+export const SCHEMA = 2;
+
+// Default cap on stored run-history entries. 0 and -1 both mean "keep forever".
+export const DEFAULT_HISTORY_CAP = 300;
+
+// Dev mode is per-device and only reachable with this query param (or a long-press on the version).
+export const DEV_PARAM = "dev";
 
 // Tag colors. To add one: add it here, then add --tag-<id> in css/theme.css
 // and a ".c-<id>" rule in css/tags.css.
@@ -24,4 +35,19 @@ export const SORTS = [
   { id: "remaining", label: "Time remaining" },
   { id: "estimate", label: "Estimated time" },
   { id: "spent", label: "Time spent" },
+];
+
+// Export formats for analytics. To add one, add it here and a branch in features/exporter.js.
+export const EXPORT_FORMATS = [
+  { id: "csv", label: "CSV", ext: "csv", mime: "text/csv;charset=utf-8" },
+  { id: "json", label: "JSON", ext: "json", mime: "application/json;charset=utf-8" },
+  { id: "md", label: "Markdown", ext: "md", mime: "text/markdown;charset=utf-8" },
+  { id: "html", label: "HTML report", ext: "html", mime: "text/html;charset=utf-8" },
+];
+
+// What an analytics export covers.
+export const EXPORT_SCOPES = [
+  { id: "summary", label: "One row per task" },
+  { id: "runs", label: "One row per split (raw)" },
+  { id: "both", label: "Task summary + raw splits" },
 ];

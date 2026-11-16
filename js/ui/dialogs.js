@@ -15,6 +15,55 @@ export function ask(msg, ok = "OK", cancel = true) {
   });
 }
 
+/*
+ * Three-way choice. buttons: [{ id, label, primary }] -> resolves the chosen id, or null.
+ * Used for "save before resetting?" (Save and continue / Don't save / Cancel).
+ */
+export function choose(msg, buttons) {
+  return new Promise((res) => {
+    const dlg = $("#chooseDlg");
+    const box = $("#chooseBtns");
+    $("#chooseMsg").textContent = msg;
+    box.innerHTML = "";
+    const done = (v) => { res(v); dlg.close(); };
+    for (const b of buttons) {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.textContent = b.label;
+      if (b.primary) el.className = "primary";
+      if (b.danger) el.className = "danger";
+      el.onclick = () => done(b.id);
+      box.appendChild(el);
+    }
+    dlg.onclose = () => res(null);
+    dlg.showModal();
+  });
+}
+
+/* Text prompt. Returns the trimmed string, or null when cancelled / empty. */
+export function askText(msg, { value = "", placeholder = "", ok = "Save", max = 80 } = {}) {
+  return new Promise((res) => {
+    const dlg = $("#textDlg");
+    $("#textMsg").textContent = msg;
+    const inp = $("#textVal");
+    inp.value = value;
+    inp.placeholder = placeholder;
+    inp.maxLength = max;
+    $("#textOk").textContent = ok;
+    const done = (v) => { res(v); dlg.close(); };
+    $("#textForm").onsubmit = (e) => {
+      e.preventDefault();
+      const v = inp.value.trim();
+      done(v ? v : null);
+    };
+    $("#textCancel").onclick = () => done(null);
+    dlg.onclose = () => res(null);
+    dlg.showModal();
+    inp.focus();
+    inp.select();
+  });
+}
+
 export function askEst() {
   return new Promise((res) => {
     const dlg = $("#estDlg");

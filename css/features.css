@@ -1,0 +1,86 @@
+/* Library, analytics, badges and dev-mode affordances. */
+
+/* ---------- Task state badges ---------- */
+li.split.off-task .name,
+li.split.off-task .time { color: var(--muted); }
+li.split.off-task { border-left-style: dashed; }
+.badge {
+  display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; letter-spacing: .02em; vertical-align: 2px;
+  border: 1px solid var(--line); color: var(--muted);
+}
+.badge.warn { border-color: var(--gold); color: var(--gold); }
+.pill.small { font-size: 11px; padding: 1px 8px; }
+
+/* ---------- Library ---------- */
+.libList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.libItem { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--panel-hi); }
+.libHead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.libName { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.libTasks { font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.libBtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.libBtns button { padding: 5px 10px; min-height: 32px; font-size: 13px; }
+.emptyLib { padding: 16px 4px; }
+
+/* ---------- Analytics ---------- */
+.anTabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.anTab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; min-height: 38px; color: var(--muted); font-weight: 600; }
+.anTab.on { color: var(--text); border-bottom-color: var(--gold); }
+.anTab:hover { background: none; color: var(--text); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0; }
+.card { background: var(--panel-hi); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+.cardVal { font-family: var(--num); font-size: 22px; font-variant-numeric: tabular-nums; }
+.card .sub { font-size: 12px; color: var(--muted); }
+.small { font-size: 12px; }
+
+.anList { list-style: none; margin: 8px 0 0; padding: 0; }
+.anRow {
+  display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name total" "meta total" "bar bar";
+  gap: 2px 12px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); cursor: pointer; border-radius: 6px;
+}
+.anRow:hover { background: var(--panel-hi); }
+.anName { grid-area: name; font-size: 16px; overflow-wrap: anywhere; }
+.anMeta { grid-area: meta; font-size: 12px; }
+.anTotal { grid-area: total; font-size: 18px; }
+.anBar { grid-area: bar; height: 6px; background: var(--panel-hi); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.anBar span { display: block; height: 100%; background: var(--gold); border-radius: 3px; }
+
+.detail { margin-top: 12px; }
+.detailHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.detailHead h3 { margin: 0; }
+.detailHead button { padding: 5px 10px; min-height: 32px; font-size: 13px; }
+.spark { width: 100%; height: 56px; margin: 10px 0; }
+.spark path { fill: none; stroke: var(--ahead); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.statGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.statGrid > div { display: flex; flex-direction: column; background: var(--panel-hi); border-radius: 6px; padding: 8px; }
+.statGrid .num { font-size: 17px; }
+.runLines { list-style: none; margin: 12px 0 0; padding: 0; }
+.runLines li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+
+.runList { list-style: none; margin: 8px 0 0; padding: 0; }
+.runList li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.runTop { display: flex; align-items: center; gap: 10px; }
+.runTop span:nth-child(2) { flex: 1; }
+.delbtn { padding: 3px 9px; min-height: 28px; font-size: 12px; }
+
+.anExport { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px; display: flex; flex-direction: column; gap: 6px; }
+
+/* ---------- Dev mode: click-to-edit ---------- */
+[data-bind] { cursor: text; border-radius: 4px; }
+html[data-dev="on"] [data-bind]:hover { background: color-mix(in srgb, var(--gold) 22%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 45%, transparent); }
+html[data-dev="on"] [data-bind]:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+[data-bind].editing { background: var(--field); box-shadow: 0 0 0 2px var(--gold); padding: 0; }
+.bindInput {
+  font: inherit; color: var(--text); background: transparent; border: 0; border-radius: 4px;
+  padding: 2px 4px; width: 100%; min-width: 4em; outline: none;
+}
+.bindInput[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--gold); }
+
+/* Dev mode: small per-row edit affordance (the row itself stays clickable for selection) */
+.devEdit {
+  margin-left: 8px; padding: 0 6px; min-height: 22px; line-height: 22px; font-size: 13px;
+  background: none; border: 1px dashed var(--line); color: var(--muted); vertical-align: 2px;
+}
+.devEdit:hover { border-color: var(--gold); color: var(--gold); background: none; }
+.nameText { overflow-wrap: anywhere; }

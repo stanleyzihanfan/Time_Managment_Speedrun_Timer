@@ -1,65 +1,91 @@
-// Bulk select mode: apply one action to many tasks at once.
+// Multi-select mode: clicking rows toggles them; the bar applies one action to all of them.
 import { $ } from "../core/dom.js";
-import { state, mutate } from "../core/state.js";
 import { view, bulkSel, refresh } from "../core/view.js";
-import { ask, askEst } from "../ui/dialogs.js";
+import { askEst } from "../ui/dialogs.js";
 import { visibleTasks } from "./listbar.js";
+import { applyBulk } from "../core/bulkops.js";
 
 export function setBulk(on) {
   view.bulk = on;
+  view.lastClickedId = null;
   bulkSel.clear();
   refresh();
 }
 
-export function toggleBulkId(id) {
-  if (bulkSel.has(id)) bulkSel.delete(id); else bulkSel.add(id);
+/* Click a row. Shift-click selects the whole range between the last click and this one,
+   using the list exactly as shown (so the current filter still bounds the range). */
+export function toggleBulkId(id, { shiftKey = false } = {}) {
+  const vis = visibleTasks().map((t) => t.id);
+  if (shiftKey && view.lastClickedId && vis.includes(view.lastClickedId) && vis.includes(id)) {
+    const a = vis.indexOf(view.lastClickedId), b = vis.indexOf(id);
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    for (let i = lo; i <= hi; i++) bulkSel.add(vis[i]);
+  } else if (bulkSel.has(id)) {
+    bulkSel.delete(id);
+  } else {
+    bulkSel.add(id);
+  }
+  view.lastClickedId = id;
   refresh();
 }
 
-/* "Select all" only selects tasks that are currently shown (respects search and filters). */
-function bulkAll() {
+/* One button: select every task the current filter shows, or clear if they all are. */
+function toggleSelectAll() {
   const vis = visibleTasks();
-  if (vis.length > 0 && bulkSel.size === vis.length) bulkSel.clear();
+  const all = vis.length > 0 && vis.every((t) => bulkSel.has(t.id));
+  if (all) bulkSel.clear();
   else vis.forEach((t) => bulkSel.add(t.id));
   refresh();
 }
 
-async function bulkDo(act) {
+async function run(act) {
   const ids = new Set(bulkSel);
   if (!ids.size) return;
-  let minutes = null;
   if (act === "del") {
-    if (!(await ask(`Delete ${ids.size} selected task${ids.size > 1 ? "s" : ""}?`, "Delete"))) return;
-  } else if (act === "est") {
-    minutes = await askEst();
-    if (minutes == null) return;
+    // Imported lazily: tasks.js imports toggleBulkId from here, so a static import would cycle.
+    const { deleteTasks } = await import("./tasks.js");
+    deleteTasks([...ids]);
+    bulkSel.clear();
+    refresh();
+    return;
   }
-  mutate(() => {
-    const ts = state.tasks.filter((t) => ids.has(t.id));
-    if (act === "del") {
-      state.tasks = state.tasks.filter((t) => !ids.has(t.id));
-      if (ids.has(state.selectedId)) state.selectedId = null;
-    } else if (act === "done") {
-      ts.forEach((t) => { t.done = true; });
-      if (ids.has(state.selectedId)) state.selectedId = null;
-    } else if (act === "open") {
-      ts.forEach((t) => { t.done = false; });
-    } else if (act === "reset") {
-      ts.forEach((t) => { t.elapsed = 0; });
-    } else if (act === "est") {
-      ts.forEach((t) => { t.est = minutes * 60000; });
-    }
-  });
-  if (act === "del") bulkSel.clear();
+  if (act === "est") {
+    const minutes = await askEst();
+    if (minutes == null) return;
+    applyBulk(ids, "est", { minutes });
+  } else {
+    applyBulk(ids, act);
+  }
+  refresh();
+}
+
+/* The "counts towards the plan / logged in history" toggles from the multi-select bar. */
+export async function bulkSetActive(active) {
+  applyBulk(bulkSel, "active", { active });
+  refresh();
+}
+export async function bulkSetLog(logHistory) {
+  applyBulk(bulkSel, "log", { logHistory });
   refresh();
 }
 
 export function initBulk() {
   $("#bulkBtn").onclick = () => setBulk(!view.bulk);
-  $("#bulkAll").onclick = bulkAll;
-  $("#bulkDone").onclick = () => bulkDo("done");
-  $("#bulkOpen").onclick = () => bulkDo("open");
-  $("#bulkReset").onclick = () => bulkDo("reset");
-  $("#bulkEst").onclick = () => bulkDo("est");
-  $("#bulkDel").onclick = () => bulkDo("del");
+  $("#bulkAll").onclick = toggleSelectAll;
+  $("#bulkDone").onclick = () => run("done");
+  $("#bulkOpen").onclick = () => run("open");
+  $("#bulkReset").onclick = () => run("reset");
+  $("#bulkEst").onclick = () => run("est");
+  $("#bulkDel").onclick = () => run("del");
+  const a = $("#bulkCountAct"), l = $("#bulkLog"), s = $("#bulkSave");
+  if (a) a.onclick = () => bulkSetActive(false);
+  if (l) l.onclick = () => bulkSetLog(false);
+  if (s) s.onclick = () => promptSaveSelection();
+}
+
+/* Save exactly what is selected to the library (the "small catalogue" flow). */
+async function promptSaveSelection() {
+  const { promptSaveCurrentSet } = await import("./library.js");
+  await promptSaveCurrentSet();
+  refresh();
 }

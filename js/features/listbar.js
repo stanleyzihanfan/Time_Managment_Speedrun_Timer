@@ -25,24 +25,26 @@ function compare(id, a, b) {
 export const activeFilterCount = () => (view.status !== "all" ? 1 : 0) + view.tagKeys.size;
 export const isFiltering = () => view.search.trim() !== "" || activeFilterCount() > 0;
 
+/* Single predicate for "should this task show right now". visibleTasks() and the
+   multi-select bar both use it, so selection scope can never drift from the list. */
+export function matchesFilter(t) {
+  const q = view.search.trim().toLowerCase();
+  if (q && !(t.name.toLowerCase().includes(q) || t.tags.some((g) => g.name.toLowerCase().includes(q)))) return false;
+  if (view.status === "open" && t.done) return false;
+  if (view.status === "done" && !t.done) return false;
+  const wanted = [...view.tagKeys];
+  if (wanted.length) {
+    const has = new Set(t.tags.map(tagKey));
+    if (view.matchAll ? !wanted.every((k) => has.has(k)) : !wanted.some((k) => has.has(k))) return false;
+  }
+  return true;
+}
+
 /* The tasks to show: filtered, then sorted. (Off-Track is always shown separately.) */
 export function visibleTasks() {
-  const q = view.search.trim().toLowerCase();
   const dir = prefs.sortDir === "desc" ? -1 : 1;
   const id = sortId();
-  const wanted = [...view.tagKeys];
-
-  const list = state.tasks.map((t, i) => ({ t, i })).filter(({ t }) => {
-    if (q && !(t.name.toLowerCase().includes(q) || t.tags.some((g) => g.name.toLowerCase().includes(q)))) return false;
-    if (view.status === "open" && t.done) return false;
-    if (view.status === "done" && !t.done) return false;
-    if (wanted.length) {
-      const has = new Set(t.tags.map(tagKey));
-      if (view.matchAll ? !wanted.every((k) => has.has(k)) : !wanted.some((k) => has.has(k))) return false;
-    }
-    return true;
-  });
-
+  const list = state.tasks.map((t, i) => ({ t, i })).filter(({ t }) => matchesFilter(t));
   list.sort((a, b) => dir * compare(id, a, b) || a.i - b.i);
   return list.map((x) => x.t);
 }
