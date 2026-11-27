@@ -1,13 +1,13 @@
-const CACHE = "timer-organizer-v3";
+const CACHE = "timer-organizer-v4";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png",
-  "css/theme.css", "css/base.css", "css/layout.css", "css/tags.css", "css/dialogs.css", "css/features.css", "css/responsive.css",
+  "css/theme.css", "css/base.css", "css/layout.css", "css/tags.css", "css/dialogs.css", "css/features.css", "css/analytics.css", "css/responsive.css",
   "js/main.js",
   "js/core/util.js", "js/core/constants.js", "js/core/dom.js", "js/core/tagdata.js", "js/core/state.js", "js/core/time.js",
-  "js/core/view.js", "js/core/names.js", "js/core/library.js", "js/core/runs.js", "js/core/reasons.js", "js/core/bulkops.js", "js/core/synclog.js",
+  "js/core/view.js", "js/core/names.js", "js/core/stats.js", "js/core/library.js", "js/core/runs.js", "js/core/reasons.js", "js/core/bulkops.js", "js/core/synclog.js",
   "js/features/prefs.js", "js/features/keys.js", "js/features/popout.js", "js/features/tags.js", "js/features/listbar.js",
   "js/features/bulk.js", "js/features/tasks.js", "js/features/io.js", "js/features/settings.js", "js/features/sync.js",
-  "js/features/library.js", "js/features/analytics.js", "js/features/exporter.js", "js/features/inspector.js",
+  "js/features/library.js", "js/features/analytics.js", "js/features/charts.js", "js/features/exporter.js", "js/features/inspector.js",
   "js/ui/toast.js", "js/ui/dialogs.js", "js/ui/render.js",
 ];
 

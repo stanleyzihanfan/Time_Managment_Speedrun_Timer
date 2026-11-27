@@ -25,6 +25,7 @@ try {
 <link rel="stylesheet" href="css/tags.css">
 <link rel="stylesheet" href="css/dialogs.css">
 <link rel="stylesheet" href="css/features.css">
+<link rel="stylesheet" href="css/analytics.css">
 <link rel="stylesheet" href="css/responsive.css">
 </head>
 <body>
@@ -204,26 +205,82 @@ try {
   </div>
 </dialog>
 
-<dialog id="analyticsDlg" class="wide">
+<dialog id="analyticsDlg" class="wide anDlg" aria-labelledby="anTitle">
   <div class="dlgBody">
     <div class="dlgHead">
-      <h2>Analytics</h2>
-      <button type="button" id="anClose">Close</button>
+      <h2 id="anTitle">Analytics</h2>
+      <div class="anHeadBtns">
+        <button type="button" id="anHelp" aria-label="What these numbers mean" title="What these numbers mean">?</button>
+        <button type="button" id="anClose">Close</button>
+      </div>
     </div>
-    <div class="anTabs" role="tablist">
-      <button type="button" class="anTab on" data-tab="tasks" role="tab" aria-selected="true">Per task</button>
+
+    <div class="anToolbar" role="group" aria-label="Analytics filters">
+      <div class="anSeg" id="anTimeSeg" role="radiogroup" aria-label="Timeframe"></div>
+      <label class="anField anRange" id="anCustomWrap" hidden>
+        <span class="sr">Custom range</span>
+        <input id="anFrom" type="date" aria-label="From date">
+        <span class="muted" aria-hidden="true">–</span>
+        <input id="anTo" type="date" aria-label="To date">
+      </label>
+      <div class="anTools">
+        <label class="anCheck" title="Show the change against the previous stretch of the same length">
+          <input id="anCompareChk" type="checkbox" checked> vs previous
+        </label>
+        <button type="button" id="anTagBtn" class="anTagBtn" aria-expanded="false" aria-controls="anTagPanel" hidden>Tags</button>
+      </div>
+    </div>
+    <div id="anTagPanel" class="anTagPanel" hidden>
+      <span class="label">Only tasks tagged</span>
+      <div id="anTagList" class="tags"></div>
+      <button type="button" id="anTagClear" class="anMini">Clear</button>
+    </div>
+    <div class="anContext" aria-live="polite">
+      <span id="anRangeLabel" class="anRangeLabel"></span>
+      <span id="anStatLine" class="anStatLine muted"></span>
+    </div>
+
+    <div class="anTabs" role="tablist" aria-label="Analytics sections">
+      <button type="button" class="anTab on" data-tab="tasks" role="tab" aria-selected="true">Overview</button>
+      <button type="button" class="anTab" data-tab="trend" role="tab" aria-selected="false">Trend</button>
+      <button type="button" class="anTab" data-tab="tags" role="tab" aria-selected="false">Tags</button>
       <button type="button" class="anTab" data-tab="runs" role="tab" aria-selected="false">Runs</button>
     </div>
-    <div id="anBody"></div>
-    <div class="anExport">
-      <span class="label">Export</span>
+    <div id="anBody" aria-live="polite"></div>
+
+    <details class="anExport">
+      <summary><span class="label">Export &amp; data</span><span id="anExportSummary" class="muted small"></span></summary>
+      <p class="muted small">Exports follow the timeframe above. When a task is open, only that task is included.</p>
       <div class="row wrap">
         <select id="anFormat" aria-label="Export format"></select>
         <select id="anScope" aria-label="What to export"></select>
         <button id="anExport" class="primary">Download</button>
+        <button id="anCopy" type="button">Copy summary</button>
         <button id="anClear" class="danger">Delete all history</button>
       </div>
+    </details>
+  </div>
+  <div id="anTip" class="anTip" role="status" aria-live="polite" hidden></div>
+</dialog>
+
+<dialog id="anHelpDlg" class="wide">
+  <div class="dlgBody">
+    <div class="dlgHead">
+      <h2>Reading the numbers</h2>
+      <button type="button" id="anHelpClose">Close</button>
     </div>
+    <dl class="keyList">
+      <dt>Timeframe</dt><dd>A run counts towards a timeframe when it <em>ends</em> inside it. The run in progress counts as "now".</dd>
+      <dt>vs previous</dt><dd>Compares the window with the stretch just before it, of the same length.</dd>
+      <dt>Avg vs estimate</dt><dd>The typical gap between what a task took and what you estimated, on average.</dd>
+      <dt>Accuracy</dt><dd>How far actual times stray from estimates on average. 0% is a perfect estimate.</dd>
+      <dt>Off-Track</dt><dd>Time that ran with no task selected. It is shown next to tracked time, never added silently.</dd>
+      <dt>Trend</dt><dd>Tracked time per day. The bars under it are the same days; tap one for its numbers.</dd>
+      <dt>Tags</dt><dd>Time split by tag. A task with two tags splits its time evenly between them; time with no tag is "Untagged".</dd>
+      <dt>Per-run history</dt><dd>Each point is one task timed once. The dashed line is the estimate.</dd>
+    </dl>
+    <p class="muted small">History is recorded on every reset, library load, delete or Task &gt; save. Tasks marked "No history" never appear here. Keyboard: <kbd>1</kbd>–<kbd>4</kbd> switch sections, <kbd>/</kbd> searches tasks, <kbd>Esc</kbd> closes.</p>
+    <div class="row"><button type="button" id="anHelpOk" class="primary">Got it</button></div>
   </div>
 </dialog>
 

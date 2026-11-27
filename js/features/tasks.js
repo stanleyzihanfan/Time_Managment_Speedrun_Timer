@@ -16,7 +16,9 @@ import { ensureSavedBeforeDestructive } from "./library.js";
 let editingId = null;
 
 export function toggleRun() {
-  // Starting a brand-new run is a natural boundary: bank whatever came before it.
+  // Browsers fire dblclick after the second click, and a queued second "Start" press arrives
+  // before the redraw disables nothing - so the same button can be hit twice in one burst.
+  // Starting a run is a boundary; starting it twice must not record it twice.
   if (!state.running && state.totalAccum === 0) snapshotRun(SAVE_REASONS.start);
   commit();
   state.running = !state.running;

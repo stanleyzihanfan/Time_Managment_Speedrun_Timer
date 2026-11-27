@@ -9,8 +9,15 @@ Go to https://stanleyzihanfan.github.io/Time_Managment_Speedrun_Timer/
   A saved set stores a *blueprint* (name, estimate, tags), never live per-run facts, and loading
   merges by task name so time you already tracked is never lost.
 - **Analytics** - every reset / library load / delete folds the run into history. Tasks are grouped
-  by name, so doing the same task across many runs builds one series (runs, total, mean, median,
-  best, worst, estimate accuracy, trend). Export as CSV, JSON, Markdown or an HTML report.
+  by name, so doing the same task across many runs builds one series. Everything is shown as a chart
+  with the number next to it: KPI tiles (tracked time with a daily sparkline, average vs estimate,
+  tasks finished, Off-Track share), a per-task bar chart drawn under/over estimate, a per-day trend
+  line with a time-of-day strip, a tag donut, a run-by-run timeline, and a per-task page with
+  time-per-run, per-day pace and estimate-vs-actual charts.
+  Timeframe picker (All time / Today / 7 / 30 / 90 days / This month / Last month / This year /
+  custom dates), "vs previous" comparison, tag filter, per-task search and sort, chart metric and
+  orientation, chart/numbers view, and one-click export or "Copy summary". The last view is
+  remembered per device. See [Analytics](#analytics) below.
 - **Per-task flags** - "Don't count" removes a task from the Expected-end plan;
   "No history" keeps it out of analytics entirely.
 - **Dev mode** - open with `?dev=1`, then click any value in the UI to edit it in place.
@@ -30,7 +37,8 @@ css/
   layout.css            Header clock, current split, controls, search bar, split list
   tags.css              Tag chips, color swatches, tag editor
   dialogs.css           Dialogs, sync status, toast notifications
-  features.css          Library, analytics, badges, dev-mode affordances
+  features.css          Library, badges, dev-mode affordances
+  analytics.css         Analytics dialog: toolbar, KPI tiles, charts, legend, tooltip
   responsive.css        Small-window / pop-out tweaks
 
 js/
@@ -43,6 +51,7 @@ js/
     names.js            nameKey() - the one name normalizer (dupes, merge, analytics grouping)
     library.js          Saved-set store, hydrate/restore, import/export
     runs.js             Run history store, capture (snapshotRun), cap, series aggregation
+    stats.js            Analytics maths: timeframes, buckets, filtering, sorting, KPI accuracy
     bulkops.js          Bulk action semantics shared by the bar and other callers
     reasons.js          Why a run was recorded
     synclog.js          Sync activity log
@@ -54,7 +63,8 @@ js/
     listbar.js          Search, filter, sort (matchesFilter is the single filter predicate)
     bulk.js             Multi-select mode
     library.js          Library dialog + save/restore flows
-    analytics.js        Analytics dialog
+    analytics.js        Analytics dialog: what to show, and the wiring
+    charts.js           SVG chart builders (bars, line/area, donut, sparkline) - pure, no DOM
     exporter.js         CSV / JSON / Markdown / HTML builders (pure, no DOM)
     inspector.js        Dev mode: click-to-edit bindings + raw JSON editor
     prefs.js            Theme, sort, dev mode, sync switch, history cap (per device)
@@ -74,6 +84,26 @@ tools/
 
 docs/PLAN.md            The agreed spec for the library / analytics / sync / dev-mode work
 ```
+
+## Analytics
+
+All the maths lives in `core/stats.js`, all the drawing in `features/charts.js`, and
+`features/analytics.js` only decides what to show. Charts are plain inline SVG: crisp at any
+width, they print and screenshot cleanly, and there is no chart library to keep in sync.
+
+- **Timeframe**: a run counts towards a window when it *ends* inside it; the run in progress
+  counts as "now". "vs previous" compares the window with the stretch before it of equal length.
+- **KPIs** always describe the whole window, even when a tag filter is on, so a filter can
+  never make the headline numbers look wrong.
+- **Per-task chart**: bars are coloured by the estimate story (green under, gold over, grey no
+  estimate). Hover for the full tooltip; on touch, tap a bar to fill the card below it.
+- **Per-task page**: click a bar (or a row) for time-per-run, per-day pace, estimate-vs-actual,
+  the full stat grid and recent runs. `Escape` or "← All tasks" goes back.
+- **Keyboard**: `1`-`4` switch sections, `/` searches tasks, `?` opens the legend, `Esc` steps back.
+- **Export** follows the timeframe; "Copy summary" puts a text summary on the clipboard.
+
+History is only as granular as the folds: a snapshot closes a run at reset / library load /
+delete, so a run doubles as the unit for "per run" numbers.
 
 ## Data and sync
 

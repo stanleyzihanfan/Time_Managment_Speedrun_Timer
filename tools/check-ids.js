@@ -18,8 +18,8 @@ const jsFiles = [];
 const used = new Map();
 for (const f of jsFiles) {
   const src = fs.readFileSync(f, "utf8");
-  for (const m of src.matchAll(/\$\("#([A-Za-z0-9_-]+)"\)/g)) {
-    const id = m[1];
+  for (const m of src.matchAll(/\$\("#([A-Za-z0-9_-]+)"\)|\$\('[^']*#([A-Za-z0-9_-]+)[^']*'\)/g)) {
+    const id = m[1] || m[2];
     if (!used.has(id)) used.set(id, new Set());
     used.get(id).add(path.relative(root, f));
   }
@@ -31,7 +31,8 @@ for (const f of jsFiles) {
 }
 
 let problems = 0;
-const DYNAMIC = new Set(["anBack", "anForget"]); // created at runtime by analytics rendering
+// Ids that only exist once a dialog's body has been rendered (analytics builds its panels in JS).
+const DYNAMIC = new Set(["anSearch", "anChartSel", "anSortSel", "anBack", "anForget", "anForget2", "anPick"]);
 for (const [id, files] of used) {
   if (!htmlIds.has(id) && !DYNAMIC.has(id)) {
     console.log(`MISSING ELEMENT  #${id}  (used by ${[...files].join(", ")})`);

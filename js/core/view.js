@@ -9,8 +9,11 @@ export const view = {
   lastClickedId: null,  // anchor for shift-click range selection in bulk mode
   libQuery: "",         // library dialog search box
   libTarget: null,      // entry id pending a "name this set" prompt
-  anTab: "tasks",       // analytics tab: "tasks" | "runs"
+  anTab: "tasks",       // analytics tab: "tasks" | "trend" | "tags" | "runs"
   anTaskKey: null,      // selected task series in analytics
+  anDrill: {},          // taskKey -> last drill-down chart ("time" | "pace" | "compare")
+  anNumMode: false,     // per-task panel as a ranked list instead of a chart
+  anTipKey: null,       // breakdown currently expanded under a chart (touch-friendly tap target)
 };
 
 export const bulkSel = new Set();

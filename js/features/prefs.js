@@ -10,6 +10,12 @@ const DEFAULTS = {
   devMode: false,
   syncEnabled: true,
   historyCap: DEFAULT_HISTORY_CAP,
+  // Last analytics view, so reopening the dialog lands where you left off.
+  anTimeframe: "30d",
+  anCompare: true,
+  anSort: "total",
+  anChart: "total",
+  anOrient: "v",
 };
 
 function loadPrefs() {

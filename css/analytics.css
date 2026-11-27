@@ -1,0 +1,328 @@
+/* Analytics dialog: toolbar, KPI tiles, charts, drill-down, legend, tooltip.
+   Colours come from theme.css, so dark and light both work from one rule set. */
+
+.anDlg { width: min(96vw, 860px); }
+.anDlg .dlgBody { gap: 10px; }
+.anHeadBtns { display: flex; gap: 6px; }
+.anHeadBtns button { padding: 6px 10px; min-height: 34px; font-size: 14px; }
+#anHelp { width: 34px; padding: 0; border-radius: 50%; font-weight: 700; color: var(--muted); }
+
+/* ---------- toolbar ---------- */
+.anToolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.anTools { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.anField { flex-direction: row; align-items: center; gap: 4px; }
+.anField select { padding: 6px 8px; min-height: 34px; font-size: 13px; color: var(--text); }
+
+/* Segmented control: timeframe and any other either/or choice. */
+.anSeg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-hi); padding: 2px; gap: 2px; }
+.anSeg button {
+  border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600;
+  padding: 6px 10px; min-height: 32px; border-radius: 6px; white-space: nowrap;
+}
+.anSeg button:hover { background: var(--hover); color: var(--text); }
+.anSeg button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+html[data-theme="light"] .anSeg button.on { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.anSeg.iconSeg button { min-width: 34px; font-size: 15px; padding: 4px 8px; }
+.smallSeg button { font-size: 12px; padding: 5px 9px; min-height: 28px; }
+
+.anCheck { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.anCheck input { width: 16px; height: 16px; accent-color: var(--gold); }
+.anTagBtn { padding: 6px 12px; min-height: 32px; font-size: 13px; }
+.anTagBtn.on { border-color: var(--gold); color: var(--gold); }
+.anRange { gap: 6px; }
+.anRange input { padding: 6px 8px; min-height: 34px; font-size: 13px; }
+.anTagPanel {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-hi);
+}
+.anMini { padding: 4px 10px; min-height: 28px; font-size: 12px; background: none; border-color: var(--line); color: var(--muted); }
+.anMini:hover { color: var(--text); }
+.anMini.danger { color: var(--behind); }
+
+.anContext { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; min-height: 18px; }
+.anRangeLabel { font-weight: 700; font-size: 13px; }
+.anStatLine { font-size: 12px; }
+
+/* ---------- KPI tiles ---------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 8px; margin: 4px 0 2px; }
+.tile {
+  position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px;
+  background: var(--panel-hi); border: 1px solid var(--line); border-radius: 10px; min-width: 0;
+  border-bottom: 3px solid var(--line);
+}
+.tile.goodTile { border-bottom-color: var(--ahead); }
+.tile.warnTile { border-bottom-color: var(--gold); }
+.tileLabel { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .01em; }
+.tileVal { font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tileRow { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-height: 16px; }
+.tileSub { font-size: 12px; color: var(--muted); }
+.delta { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.delta.good { color: var(--ahead); }
+.delta.bad { color: var(--behind); }
+.delta.flat { color: var(--muted); }
+/* Pin the visual to the bottom so the bars line up across tiles of unequal text height. */
+.tileVis { display: block; margin-top: auto; padding-top: 6px; min-height: 14px; }
+.tileVis .spark { width: 100%; height: 30px; display: block; }
+.tileVis .visNote { font-size: 11px; color: var(--muted); }
+
+/* Sparkline (KPI tiles) */
+.spark .sparkLine { fill: none; stroke: var(--gold); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.spark .sparkArea { fill: color-mix(in srgb, var(--gold) 18%, transparent); }
+.spark .sparkRef { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: .6; }
+.spark .sparkDot { fill: var(--gold); }
+
+/* Progress + meter */
+.progress, .meter { display: block; height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--text) 12%, transparent); overflow: hidden; }
+.progressFill { display: block; height: 100%; background: var(--ahead); border-radius: 99px; }
+.meterFill { display: block; height: 100%; background: var(--ahead); border-radius: 99px; }
+.meterFill.warn { background: var(--gold); }
+.meterFill.bad { background: var(--behind); }
+
+/* ---------- insight lines ---------- */
+.anInsights { list-style: none; margin: 2px 0 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px;
+  background: color-mix(in srgb, var(--gold) 8%, transparent); border-left: 3px solid var(--gold); border-radius: 6px; }
+.anInsights li { font-size: 13px; line-height: 1.4; }
+.anInsights strong { font-weight: 700; }
+.anFoot { margin: 10px 0 0; }
+
+/* ---------- panels ---------- */
+.panelHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 14px 0 6px; }
+.panelHead h3 { margin: 0; font-size: 15px; }
+.panelTools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.panelFilter { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.panelFilter input[type="search"] { flex: 1 1 160px; min-width: 0; padding: 7px 10px; min-height: 34px; font-size: 14px; border-radius: 8px; }
+
+/* ---------- charts ---------- */
+.chart { width: 100%; }
+.chartSvg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .grid { stroke: color-mix(in srgb, var(--text) 10%, transparent); stroke-width: 1; }
+.chart .axisLine { stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1; }
+.chart .axis, .chart .barLabel { fill: var(--muted); font-size: 11px; font-family: var(--ui); }
+.chart .barLabel { fill: var(--text); }
+.chart .bar { fill: var(--gold); transition: opacity .12s; }
+.chart .bar.under { fill: var(--ahead); }
+.chart .bar.over { fill: var(--gold); }
+.chart .bar.noest { fill: var(--muted); }
+.chart .bar.alt { fill: var(--behind); }
+.chart .barHit { fill: transparent; }
+.chart .barRow { cursor: pointer; }
+.chart .barRow:hover .bar, .chart .barRow:focus-visible .bar { opacity: .78; }
+.chart .barRow:focus-visible { outline: none; }
+.chart .line { fill: none; stroke: var(--gold); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.chart .fillArea { fill: color-mix(in srgb, var(--gold) 14%, transparent); }
+.chart .ref { fill: none; stroke: var(--behind); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: .8; vector-effect: non-scaling-stroke; }
+.chart .dot { fill: var(--panel); stroke: var(--gold); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit:focus-visible { outline: none; stroke: var(--gold); stroke-width: 1; stroke-dasharray: 3 2; }
+
+.chartEmpty {
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 18px;
+  border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); font-size: 14px;
+}
+.chartScroller { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 2px; scrollbar-width: thin; }
+.barChip {
+  flex: none; padding: 4px 10px; min-height: 28px; font-size: 12px; border-radius: 99px;
+  background: var(--panel-hi); border: 1px solid var(--line); color: var(--muted); max-width: 12em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.barChip:hover { color: var(--text); border-color: var(--gold); }
+.chartLegend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 0; }
+.chartLegend .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 8px; }
+.chartLegend .sw:first-child { margin-left: 0; }
+.chartLegend .sw.under { background: var(--ahead); }
+.chartLegend .sw.over { background: var(--gold); }
+.chartLegend .sw.noest { background: var(--muted); }
+.chartLegend .lgHint { margin-left: auto; font-style: italic; }
+
+/* ---------- donut + legend ---------- */
+.donutWrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.donutBox { position: relative; width: 168px; height: 168px; flex: none; margin: 4px auto; }
+.donutSvg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.donutTrack { stroke: color-mix(in srgb, var(--text) 8%, transparent); }
+.slice { transition: opacity .12s; cursor: default; }
+.slice:hover, .slice:focus-visible { opacity: .8; outline: none; }
+.donutCenter {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none; text-align: center; gap: 0;
+}
+.dcVal { font-family: var(--num); font-size: 20px; font-variant-numeric: tabular-nums; }
+.dcLabel { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.legend { list-style: none; margin: 0; padding: 0; flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.legendItem { display: grid; grid-template-columns: 12px 1fr auto auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; font-size: 13px; cursor: default; }
+.legendItem:hover, .legendItem:focus-visible { background: var(--panel-hi); outline: none; }
+.legend .dot { width: 10px; height: 10px; border-radius: 3px; }
+.lgName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lgPct { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 3em; text-align: right; }
+.lgVal { font-size: 13px; text-align: right; min-width: 4em; }
+
+/* ---------- hour strip ---------- */
+.hourStrip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; align-items: end; height: 92px; margin: 4px 0 2px; }
+.hourCell { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; border-radius: 3px; }
+.hourCell:hover .hourBar, .hourCell:focus-visible .hourBar { background: var(--gold); }
+.hourBar { display: block; background: color-mix(in srgb, var(--gold) 55%, transparent); border-radius: 2px 2px 0 0; min-height: 2px; }
+.hourTick { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--muted); }
+.hourStrip { margin-bottom: 26px; }
+
+/* ---------- small stat rows ---------- */
+.miniStats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0 0; }
+.miniStats > div { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: var(--panel-hi); border-radius: 8px; }
+.miniStats .num { font-size: 16px; }
+
+.cmpTable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cmpTable th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.cmpTable td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+.cmpTable td:nth-child(n+2) { text-align: right; }
+.cmpTable .up { color: var(--gold); font-weight: 700; }
+.cmpTable .down { color: var(--ahead); font-weight: 700; }
+
+/* ---------- per-task list / numbers view ---------- */
+.numList .anRow { grid-template-columns: 24px 1fr auto; grid-template-areas: "rank name total" ". meta meta" ". bar bar"; }
+.anRank { grid-area: rank; color: var(--muted); font-size: 13px; text-align: right; }
+.numList .anName { grid-area: name; }
+.numList .anMeta { grid-area: meta; }
+
+.anEmpty { padding: 22px 8px; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.anEmpty p { margin: 0; max-width: 46ch; line-height: 1.5; }
+
+/* ---------- drill-down ---------- */
+.detailHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.detailHead h3 { margin: 6px 0 2px; font-size: 18px; }
+.detailHead p { margin: 0; }
+.detailActions { flex: none; }
+.detailChart { margin: 8px 0 12px; padding: 8px 4px 4px; background: var(--panel-hi); border-radius: 10px; }
+.detailChart h4, .detail h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
+.detailChart h4 { margin: 4px 6px 2px; }
+.detailChart h4 .small { font-weight: 400; }
+.statGrid > div { min-width: 0; }
+.statGrid .num { overflow-wrap: anywhere; }
+.runLines { list-style: none; margin: 0 0 8px; padding: 0; }
+.runLines li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+
+.cmpRows { list-style: none; margin: 0; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.cmpRows li { display: grid; grid-template-columns: 64px 1fr 4.5em 4.5em; gap: 8px; align-items: center; }
+.cmpTrack { display: flex; flex-direction: column; gap: 2px; }
+.cmpBar { display: block; height: 7px; border-radius: 3px; }
+.cmpBar.est { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.cmpBar.act.under { background: var(--ahead); }
+.cmpBar.act.over { background: var(--gold); }
+
+/* ---------- runs tab ---------- */
+.runListNew li { padding: 10px 2px; }
+.runTop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.runDate { font-weight: 600; font-size: 14px; flex: 1 1 auto; }
+.runTotal { font-size: 16px; }
+.pill.livePill { border-color: var(--ahead); color: var(--ahead); }
+.runBar { display: flex; gap: 2px; height: 8px; margin: 6px 0 4px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.runSeg { background: var(--gold); opacity: .85; min-width: 3px; }
+.runSeg:nth-child(3n+2) { background: var(--ahead); }
+.runSeg:nth-child(3n) { background: color-mix(in srgb, var(--gold) 60%, var(--behind)); }
+.runSeg.off { background: color-mix(in srgb, var(--muted) 70%, transparent); }
+
+/* ---------- tooltip ---------- */
+.anTip {
+  position: absolute; z-index: 5; max-width: min(300px, 80vw); padding: 8px 10px; pointer-events: none;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .35); font-size: 12px; line-height: 1.45;
+}
+.anTip .tipLine { display: block; }
+.anTip b, .anTip strong { font-weight: 700; }
+#anTip .tipLine + .tipLine { margin-top: 1px; }
+
+/* ---------- export block ---------- */
+.anExport { border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 8px; display: block; }
+.anExport summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; padding: 2px 0; }
+.anExport summary::-webkit-details-marker { display: none; }
+.anExport summary::before { content: "▸"; color: var(--muted); }
+.anExport[open] summary::before { content: "▾"; }
+.anExport .row { margin-top: 8px; }
+.anExport select { padding: 8px 10px; min-height: 38px; font-size: 13px; }
+
+/* ---------- help sheet ---------- */
+.keyList { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; }
+.keyList dt { font-weight: 700; font-size: 13px; }
+.keyList dd { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+kbd {
+  font-family: var(--ui); font-size: 11px; padding: 1px 6px; border-radius: 4px;
+  border: 1px solid var(--line); background: var(--panel-hi); color: var(--text);
+}
+
+/* ---------- small screens ---------- */
+@media (max-width: 600px) {
+  .anToolbar { gap: 6px; }
+  .anSeg { width: 100%; }
+  .anSeg button { flex: 1 1 auto; padding: 6px 6px; font-size: 12px; }
+  .anSeg.iconSeg { width: auto; }
+  .anTools { margin-left: 0; width: 100%; justify-content: space-between; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tileVal { font-size: 19px; }
+  .tile { padding: 8px 10px 10px; }
+  .panelTools { width: 100%; }
+  .panelTools .anField { flex: 1 1 40%; }
+  .panelTools .anField select { width: 100%; }
+  .donutBox { margin: 0 auto; }
+  .legend { flex-basis: 100%; }
+  .cmpRows li { grid-template-columns: 52px 1fr 3.6em 3.6em; gap: 6px; }
+  .hourStrip { gap: 1px; }
+  .anDlg .dlgBody { padding: 12px; }
+}
+@media (max-width: 380px) {
+  .tiles { grid-template-columns: 1fr; }
+  .anRange { flex-wrap: wrap; }
+}
+
+/* ---------- refinements ---------- */
+.tileSub2 { font-size: 12px; font-weight: 700; color: var(--text); }
+.tileRow + .tileRow { margin-top: 1px; }
+
+/* Vertical bars: the 640-wide viewBox would tower in a narrow box, so a full-width block
+   with a fixed height lets the bars breathe and keeps labels readable. */
+.chartBarsV { display: block; }
+.chartBarsV .chartSvg { height: auto; max-height: 260px; }
+.chartBarsH .chartSvg { max-height: none; }
+
+/* In the horizontal chart the name column is drawn inside the SVG (0..152 of a 640 viewBox).
+   Long names get the room; short ones do not waste it. */
+.chartBarsH .barLabel { font-size: 12px; }
+
+/* Long task names on the drill-down must wrap, never push the delete button off. */
+.detailTitle { overflow-wrap: anywhere; line-height: 1.25; }
+
+/* the search field keeps focus while typing; giving it a visible ring makes that obvious */
+.panelFilter input[type="search"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+/* Long names: show more of them in the horizontal chart, where the column can grow. */
+.chartBarsH .barLabel { font-size: 11px; }
+.miniStats > div .sub { font-size: 11px; }
+
+/* ---------- drill-down header: controls first, then the task ---------- */
+.detailHead { flex-direction: column; align-items: stretch; gap: 8px; }
+.detailHead .anMini { align-self: flex-start; }
+.detailActions { display: flex; justify-content: flex-end; }
+.detail .smallSeg { border-color: var(--line); background: var(--panel-hi); align-self: flex-start; }
+.detail .smallSeg button.on { background: var(--panel); }
+
+/* ---------- picked task card (touch) ---------- */
+.anPick {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 8px 0 0;
+  padding: 10px 12px; background: var(--panel-hi); border: 1px solid var(--line); border-radius: 10px; font-size: 13px;
+}
+.anPickName { font-weight: 700; flex: 1 1 100%; font-size: 14px; }
+.anPickStat { white-space: nowrap; }
+.anPickStat b { font-size: 15px; }
+.anPick .anMini { margin-left: auto; }
+@media (hover: none) {
+  /* no hover on touch: the card is the only place the numbers appear */
+  .chartBarsV .barChip { min-height: 32px; }
+}
+
+/* picked bar (touch) and the empty state of the pick card */
+.chart .barRow.picked .bar { stroke: var(--text); stroke-width: 1.5; paint-order: stroke; }
+.anPick.empty { color: var(--muted); font-size: 12px; padding: 8px 12px; }
+
+/* history tag chips in the analytics tag panel (reuse the .c-<color> dot colors) */
+.tagOn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; min-height: 30px;
+  border-radius: 99px; font-size: 13px; background: var(--panel); border: 1px solid var(--line); color: var(--text);
+}
+.tagOn .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.tagOn.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }

@@ -88,37 +88,60 @@ function hasContent(run) {
 /*
  * Fold the current live state into a history entry, then (optionally) hand control back
  * to the caller, which is about to reset or replace the state.
- * Returns the run, or null when there was nothing to record.
+ * Returns the last recorded run (or the one already recorded for this stretch), or null.
  */
 export function snapshotRun(reason = "manual") {
-  commit();
-  const total = state.totalAccum;
+  return foldLive(reason).run;
+}
+
+/*
+ * The two shapes of "the current stretch".
+ *
+ * bankedRun is what a snapshot stores: it closes the stretch here and now, so it is only
+ * snapped once (reset, library load, import, delete). The reason it is folded separately:
+ * Start banks a run that has only Off-Track so far, and the old live run must not be folded
+ * a second time by the next reset under a different reason.
+ *
+ * liveRun is what analytics shows for the run still going: it always ends at "now" and only
+ * exists when there is time on the clock that a snapshot has not already banked.
+ */
+const banked = { total: 0 }; // totalAccum already folded for the current stretch
+
+const shape = (id, endedAt, reason, splits) => ({
+  id,
+  startedAt: Math.max(0, endedAt - state.totalAccum),
+  endedAt,
+  reason,
+  total: state.totalAccum,
+  offTrack: state.offTrack,
+  splits,
+});
+
+function bankedRun(reason) {
   const splits = state.tasks
     .filter((t) => t.logHistory !== false)
     .filter((t) => t.elapsed > 0 || t.done)
-    .map((t) => ({
-      taskId: t.id,
-      name: t.name,
-      est: t.est,
-      elapsed: t.elapsed,
-      done: t.done,
-      tags: cleanTags(t.tags),
-    }));
-  const run = {
-    id: uid(),
-    startedAt: Math.max(0, now() - total),
-    endedAt: now(),
-    reason,
-    total,
-    offTrack: state.offTrack,
-    splits,
-  };
-  if (!hasContent(run)) return null;
+    .map((t) => ({ taskId: t.id, name: t.name, est: t.est, elapsed: t.elapsed, done: t.done, tags: cleanTags(t.tags) }));
+  return shape(uid(), now(), reason, splits);
+}
+
+/* Time that a snapshot for this stretch would still record. 0 means "nothing new to record". */
+function freshTime() {
+  return Math.max(0, state.totalAccum - banked.total);
+}
+
+function foldLive(reason) {
+  commit();
+  if (banked.total > state.totalAccum) banked.total = 0; // the clock went backwards: new stretch
+  if (freshTime() <= 0) return { run: store.runs[store.runs.length - 1] || null, fresh: false };
+  const run = bankedRun(reason);
+  banked.total = state.totalAccum;
+  if (!hasContent(run)) return { run: null, fresh: false };
   store.runs.push(run);
   enforceCap();
   persistRuns();
   changed();
-  return run;
+  return { run, fresh: true };
 }
 
 /* Manual "save this run to history" without touching the live state. */
@@ -161,30 +184,40 @@ export function runsForTag(tagKeyOrNull) {
   return store.runs.filter((r) => r.splits.some((s) => s.tags && s.tags.some((t) => (t.color + "|" + t.name.toLowerCase()) === tagKeyOrNull)));
 }
 
-/* ---------- merged view (also recreates the "current" run from live state) ---------- */
-export function allRuns() {
-  const live = liveRun();
-  return live ? [...store.runs, live] : store.runs;
-}
+/* ---------- merged view ---------- */
+const lastEnd = () => (store.runs.length ? store.runs[store.runs.length - 1].endedAt || 0 : 0);
+// floor to whole seconds: the live clock would otherwise show fractions of a second as steps
+const floorSec = (ms) => Math.floor(Math.max(0, ms) / 1000) * 1000;
 
-/* The in-progress run, shaped like a stored one, for analytics without committing. */
+/* The in-progress run, shaped like a stored one, for analytics without committing.
+   Only the time a snapshot has not banked yet: the clock, Off-Track and per-task time are
+   each "total time minus the folded part". Splits are scaled by the unbanked share, which is
+   exact because everything since the last snapshot belongs to this same stretch. */
 export function liveRun() {
-  const has = state.totalAccum > 0 || state.tasks.some((t) => t.elapsed > 0 && t.logHistory !== false);
-  if (!has) return null;
+  const fresh = freshTime();
+  if (fresh <= 0) return null;
+  const share = state.totalAccum > 0 ? fresh / state.totalAccum : 0;
   const splits = state.tasks
     .filter((t) => t.logHistory !== false)
-    .filter((t) => t.elapsed > 0 || (t.done && t.active))
-    .map((t) => ({ taskId: t.id, name: t.name, est: t.est, elapsed: t.elapsed, done: t.done, tags: t.tags }));
+    .map((t) => ({ taskId: t.id, name: t.name, est: t.est, elapsed: floorSec((t.elapsed || 0) * share), done: t.done && t.active, tags: t.tags }))
+    .filter((s) => s.elapsed > 0 || (s.done && s.est > 0) || (s.done && state.totalAccum === 0));
+  const endedAt = now();
   return {
     id: "__live__",
-    startedAt: Math.max(0, now() - state.totalAccum),
-    endedAt: now(),
+    startedAt: Math.max(lastEnd(), endedAt - fresh),
+    endedAt,
     reason: "in progress",
-    total: state.totalAccum,
-    offTrack: state.offTrack,
+    total: fresh,
+    offTrack: floorSec((state.offTrack || 0) * share),
     splits,
     live: true,
   };
+}
+
+/* Stored history plus the run in progress. */
+export function allRuns() {
+  const live = liveRun();
+  return live ? [...store.runs, live] : store.runs;
 }
 
 /* ---------- aggregated series, grouped by nameKey ---------- */
