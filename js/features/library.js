@@ -5,7 +5,7 @@ import { state, mutate, save } from "../core/state.js";
 import { view, bulkSel, resetBulk, refresh } from "../core/view.js";
 import { fmtLong } from "../core/time.js";
 import { now } from "../core/util.js";
-import { nameTaken } from "../core/names.js";
+import { nameKey, nameTaken } from "../core/names.js";
 import { snapshotRun } from "../core/runs.js";
 import { SAVE_REASONS } from "../core/reasons.js";
 import * as lib from "../core/library.js";
@@ -219,4 +219,51 @@ export function initLibrary() {
   $("#libFile").onchange = importLibraryFile;
   lib.loadLibrary();
   lib.onLibraryChange(() => { if ($("#libraryDlg").open) renderLibrary(); });
+}
+
+/* ---------- one task at a time (the row menu) ---------- */
+/*
+ * A set is named after the task, so "Add to library" on "Walk" gives a one-task set called
+ * "Walk" - which loads by name and merges instead of duplicating. Adding the same task twice
+ * updates that set instead of making a second one.
+ */
+const setForTask = (name) => lib.store.entries.find((e) => nameKey(e.name) === nameKey(name)) || null;
+
+export function taskInLibrary(task) {
+  const entry = setForTask(task.name);
+  return entry ? entry.tasks.some((bp) => nameKey(bp.name) === nameKey(task.name)) : false;
+}
+
+/* Add (or refresh) this task in the library. Returns the set that now holds it. */
+export function saveTaskToLibrary(task) {
+  const bp = blueprintOf(task);
+  const entry = setForTask(task.name);
+  try {
+    const saved = entry
+      ? lib.saveEntry({ id: entry.id, name: entry.name, tasks: mergeBlueprint(entry.tasks, bp) })
+      : lib.saveEntry({ name: task.name, tasks: [bp] });
+    toast(`Added "${task.name}" to the library.`, { type: "success" });
+    return saved;
+  } catch (e) {
+    toast(e.message, { type: "error" });
+    return null;
+  }
+}
+
+/* Take this task out of the library, removing a set that was only holding it. */
+export function removeTaskFromLibrary(task) {
+  const entry = setForTask(task.name);
+  if (!entry) { toast(`"${task.name}" is not in the library.`, { type: "info" }); return; }
+  const rest = entry.tasks.filter((bp) => nameKey(bp.name) !== nameKey(task.name));
+  if (rest.length) lib.saveEntry({ id: entry.id, name: entry.name, tasks: rest });
+  else lib.deleteEntry(entry.id);
+  toast(`Removed "${task.name}" from the library.`, { type: "success" });
+}
+
+/* Same-named blueprint is replaced (estimate/tags updated), others are kept. */
+function mergeBlueprint(tasks, bp) {
+  const k = nameKey(bp.name);
+  const out = tasks.filter((x) => nameKey(x.name) !== k);
+  out.push(bp);
+  return out;
 }

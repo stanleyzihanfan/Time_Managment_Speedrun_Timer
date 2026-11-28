@@ -234,13 +234,39 @@ function numbersHTML(M) {
 }
 
 function emptyState(M) {
+  // Nothing anywhere: explain *how* history gets written rather than showing four zero tiles.
+  if (!M.all.length) return firstVisitHTML(M);
   const notes = [];
-  if (!M.all.length) notes.push("Nothing recorded yet. Every reset, library load or delete folds the run into history, so a few runs is all it takes.");
-  else if (M.v.tagKeys.length) notes.push("No runs in this timeframe have the selected tags.");
+  if (M.v.tagKeys.length) notes.push("No runs in this timeframe have the selected tags.");
   else if (M.v.timeframe !== "all") notes.push(`Nothing ended inside this timeframe (${M.A.label}). Try a wider timeframe.`);
   else notes.push("No runs carry task times yet: runs that were entirely off-track have nothing per task.");
   return `<div class="anEmpty"><p>${esc(notes[0])}</p>` +
     (M.v.timeframe !== "all" || M.v.tagKeys.length ? `<button type="button" class="anMini" data-act="widen">Show all time</button>` : "") + `</div>`;
+}
+
+/*
+ * First visit, no history at all. The KPI row can only show zeros, so it is replaced with the
+ * one useful thing: how history gets written. Running is deliberately not enough on its own -
+ * a run is folded at reset / library load / delete - so promising "start the timer" would be
+ * a lie that leaves people wondering why the page still says zero.
+ */
+function firstVisitHTML(M) {
+  const live = allRuns().some((r) => r.live);
+  return `<div class="anFirst">
+    <h3>Nothing recorded yet</h3>
+    <p class="muted">Analytics reads folded runs, not raw seconds. A run is folded when you
+      <b>Reset run</b>, <b>load from the library</b>, or <b>delete the current run</b>.</p>
+    <ul class="anFirstList">
+      <li><b>Track a few splits, then reset.</b> That fold is what fills this page.</li>
+      <li><b>Reuse task names.</b> Repeats of the same name become one series, so average,
+        best and trend mean something.</li>
+      <li><b>Tasks can opt out.</b> A task with logging switched off is skipped; one that is
+        "not counted" still records, it just leaves the plan.</li>
+    </ul>
+    <p class="small muted">${live
+      ? "Your current run is on the clock - it appears once it is folded."
+      : "Add a task and press Start to begin."}</p>
+  </div>`;
 }
 
 /* ---------- per-task detail (drill-down) ---------- */
@@ -604,16 +630,20 @@ export function renderAnalytics() {
   body.scrollTop = 0;
   updateExportSummary();
   showTipHints(M);
+  // No history anywhere yet: skip the KPI row, which could only read zero, and show how to start.
+  const firstVisit = !M.all.length;
   if (view.anTab === "trend") body.innerHTML = trendHTML(M);
   else if (view.anTab === "tags") body.innerHTML = tagsHTML(M);
   else if (view.anTab === "runs") body.innerHTML = runsHTML(M);
-  else body.innerHTML = kpiHTML(M) + insightsHTML(M) + overviewHTML(M) + (M.v.taskKey ? "" : insightFootnote(M));
+  else body.innerHTML = (firstVisit ? "" : kpiHTML(M) + insightsHTML(M)) + overviewHTML(M)
+    + (firstVisit || M.v.taskKey ? "" : insightFootnote(M));
 
   wire(M);
 }
 
 /* Once per session, point at the things that are not obvious: hover/tap for numbers. */
 function showTipHints(M) {
+  if (M.A.current.empty) return; // no chart yet, so nothing to point at
   const KEY = "timerOrganizer.anHints";
   try { if (sessionStorage.getItem(KEY)) return; } catch { return; }
   toast("Hover or tap a bar to see its numbers. Press ? for what each figure means.", {
@@ -889,6 +919,10 @@ async function forgetSeries() {
 let helpOpen = false;
 
 export function initAnalytics() {
+  // The toolbar button. Without this the dialog has no way to open from the UI.
+  $("#analyticsBtn").onclick = () => openAnalytics();
+  $("#anClose").onclick = () => $("#analyticsDlg").close();
+  $("#anHelp").onclick = () => $("#anHelpDlg").showModal();
   $("#anFormat").innerHTML = EXPORT_FORMATS.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
   $("#anScope").innerHTML = EXPORT_SCOPES.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
   $("#anScope").value = "both";

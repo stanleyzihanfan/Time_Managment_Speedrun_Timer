@@ -8,6 +8,10 @@ Go to https://stanleyzihanfan.github.io/Time_Managment_Speedrun_Timer/
   load it back later: replace the run, append to it, or only fill in the missing tasks.
   A saved set stores a *blueprint* (name, estimate, tags), never live per-run facts, and loading
   merges by task name so time you already tracked is never lost.
+- **Per-task controls** - each row carries two buttons: a book icon that adds or removes
+  that task from the library (gold when the task is already saved), and a `…` menu holding
+  Edit, Count in plan, Reset time, Reopen and Delete. Long rows stay quiet instead of showing
+  five buttons each.
 - **Analytics** - every reset / library load / delete folds the run into history. Tasks are grouped
   by name, so doing the same task across many runs builds one series. Everything is shown as a chart
   with the number next to it: KPI tiles (tracked time with a daily sparkline, average vs estimate,

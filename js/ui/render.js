@@ -8,8 +8,12 @@ import { tagChip } from "../features/tags.js";
 import { visibleTasks, renderListBar } from "../features/listbar.js";
 import { markBind } from "../features/inspector.js";
 import { devMode } from "../features/prefs.js";
+import { taskInLibrary } from "../features/library.js";
 
 let refs = {}; // id -> { diff, time, ... } elements, so the 100ms tick doesn't rebuild the list
+
+const ICON_BOOK = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v18H6.5A1.5 1.5 0 0 1 5 19.5v-15Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M5 17.5h14" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>`;
+const ICON_MORE = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/></svg>`;
 
 /* Full redraw. Call after anything that changes the list, selection, filters or buttons. */
 export function render() {
@@ -31,10 +35,16 @@ export function render() {
     li.tabIndex = 0;
     if (view.bulk) { li.setAttribute("role", "checkbox"); li.setAttribute("aria-checked", String(checked)); }
     const box = view.bulk ? `<input type="checkbox" tabindex="-1" aria-hidden="true"${checked ? " checked" : ""}>` : "";
+    // Two controls instead of five: a library toggle (the one action worth a direct hit) and a
+    // menu for the rest. The menu is a popover, so it escapes the row's clipping.
+    const inLib = taskInLibrary(t);
     const tools = view.bulk ? "" :
-      `<span class="tools">${t.done ? '<button data-act="reopen">Reopen</button>' : ""}` +
-      `<button data-act="act">${t.active === false ? "Count in plan" : "Don't count"}</button>` +
-      `<button data-act="reset">Reset time</button><button data-act="edit">Edit</button><button data-act="del">Delete</button></span>`;
+      `<span class="tools">` +
+      `<button type="button" class="toolLib${inLib ? " on" : ""}" data-act="lib" aria-pressed="${inLib}"` +
+      ` title="${inLib ? "In the library - click to remove" : "Add to library"}"` +
+      ` aria-label="${inLib ? "Remove from library" : "Add to library"}">${ICON_BOOK}</button>` +
+      `<button type="button" class="toolMore" data-act="more" aria-haspopup="menu" aria-expanded="false"` +
+      ` title="More actions" aria-label="More actions for ${esc(t.name)}">${ICON_MORE}</button></span>`;
     const tags = t.tags.length ? `<span class="tags">${t.tags.map((g) => tagChip(g)).join("")}</span>` : "";
     const badges =
       (t.active === false ? '<span class="badge warn">not counted</span>' : "") +

@@ -84,3 +84,39 @@ html[data-dev="on"] [data-bind]:focus-visible { outline: 2px solid var(--gold); 
 }
 .devEdit:hover { border-color: var(--gold); color: var(--gold); background: none; }
 .nameText { overflow-wrap: anywhere; }
+
+/* ---------- per-task controls: one library toggle + one menu ---------- */
+.tools { gap: 4px; flex-wrap: nowrap; }
+/* Icon buttons: square, quiet until hovered, so a row can never become a wall of text. */
+.tools .toolLib, .tools .toolMore {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border-radius: 8px; color: var(--muted); background: transparent; border: 1px solid transparent;
+  transition: color .12s, background .12s, border-color .12s;
+}
+.tools .toolLib:hover, .tools .toolMore:hover { color: var(--text); background: var(--panel-hi); border-color: var(--line); }
+.tools .toolLib.on { color: var(--gold); }
+.tools .toolLib.on svg path:first-child { fill: color-mix(in srgb, var(--gold) 22%, transparent); }
+.tools .toolLib:focus-visible, .tools .toolMore:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.tools .toolMore[aria-expanded="true"] { color: var(--text); background: var(--panel-hi); border-color: var(--line); }
+
+/* Shared action menu (popover, positioned in JS next to its button). */
+.taskMenu {
+  position: fixed; margin: 0; inset: auto; z-index: 60; min-width: 208px; max-width: min(280px, calc(100vw - 16px));
+  padding: 6px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--panel-hi); color: var(--text);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .34);
+}
+.taskMenu .tmName {
+  display: block; padding: 4px 10px 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.taskMenu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; min-height: 36px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 14px; text-align: left;
+}
+.taskMenu button:hover, .taskMenu button:focus-visible { background: var(--panel); outline: none; }
+.taskMenu button svg { flex: none; color: var(--muted); }
+.taskMenu button:hover svg { color: var(--text); }
+.taskMenu button.danger { color: var(--behind); }
+.taskMenu button.danger svg { color: currentColor; }
+.taskMenu .tmSep { height: 1px; margin: 5px 6px; background: var(--line); }

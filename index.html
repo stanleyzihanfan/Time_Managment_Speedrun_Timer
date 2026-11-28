@@ -112,6 +112,9 @@ try {
   </section>
 
   <ul id="splits" class="splits"></ul>
+
+  <!-- Per-task action menu. One shared popover, filled for whichever task is open.
+       It lives after #toasts so it stacks above them when both are open. -->
   <div id="empty" class="empty" hidden>
     <span id="emptyText"></span>
     <button id="emptyClear" hidden>Clear all</button>
@@ -124,7 +127,7 @@ try {
     <label>Name <input id="taskName" required maxlength="80" autocomplete="off"></label>
     <label>Estimated time (minutes) <input id="taskEst" type="number" min="0" step="any" value="25" required inputmode="decimal"></label>
     <p id="nameHint" class="notice error" role="alert" hidden></p>
-    <label class="check"><input id="taskActive" type="checkbox" checked> Count towards the plan (and history)</label>
+    <label class="check"><input id="taskActive" type="checkbox" checked> Count towards the plan</label>
     <label class="check"><input id="taskLog" type="checkbox" checked> Log this task to history / analytics</label>
 
     <div class="tagEditor">
@@ -372,6 +375,14 @@ try {
 </dialog>
 
 <div id="toasts" popover="manual" aria-live="polite"></div>
+
+<!-- Per-task action menu. One shared popover, filled for whichever task is open.
+     Kept before #toasts: when both are open the toasts win, which is right - they are
+     transients you dismiss with a click, and they must never be unreachable. -->
+<div id="taskMenu" class="taskMenu" popover role="menu" aria-label="Task actions">
+  <span class="tmName" id="taskMenuName"></span>
+  <div id="taskMenuList"></div>
+</div>
 </div>
 
 <script type="module" src="js/main.js"></script>

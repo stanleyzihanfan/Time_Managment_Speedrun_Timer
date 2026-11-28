@@ -11,7 +11,8 @@ import { ask } from "../ui/dialogs.js";
 import { toast } from "../ui/toast.js";
 import { setDraftTags, getDraftTags, flushPendingTag } from "./tags.js";
 import { toggleBulkId } from "./bulk.js";
-import { ensureSavedBeforeDestructive } from "./library.js";
+import { ensureSavedBeforeDestructive, saveTaskToLibrary, removeTaskFromLibrary, taskInLibrary } from "./library.js";
+import { render } from "../ui/render.js";
 
 let editingId = null;
 
@@ -120,7 +121,8 @@ function reopenTask(id) {
   });
 }
 
-/* Toggle whether a task counts towards the plan (and history). */
+/* Toggle whether a task counts towards the plan. History is a separate flag (logHistory):
+   an inactive task keeps tracking time and still records its splits. */
 function toggleActive(id) {
   const t = findTask(id);
   if (!t) return;
@@ -193,15 +195,123 @@ export function initTasks() {
       else if (act === "reopen") reopenTask(id);
       else if (act === "reset") resetTaskTime(id);
       else if (act === "act") toggleActive(id);
+      else if (act === "lib") toggleTaskLibrary(id);
+      else if (act === "more") openTaskMenu(id, btn);
       return;
     }
     if (!id) { if (state.selectedId) select(state.selectedId); return; } // Off-Track = deselect
     select(id);
   });
+  initTaskMenu();
+
   $("#splits").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("li.split")) {
       e.preventDefault();
       e.target.click();
     }
   });
+}
+
+/* ---------- per-task action menu ---------- */
+const ICONS = {
+  edit: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 6l4 4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
+  reset: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M4 4v5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  count: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 12.2l2.4 2.3 4.6-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  reopen: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 12a7 7 0 1 1 2.5 5.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  del: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+
+let menuTaskId = null;
+let menuOpener = null;
+
+function menuItems(t) {
+  const items = [];
+  if (t.done) items.push({ act: "reopen", label: "Reopen", icon: ICONS.reopen });
+  items.push({ act: "edit", label: "Edit…", icon: ICONS.edit });
+  items.push({ act: "act", label: t.active === false ? "Count in plan" : "Don't count in plan", icon: ICONS.count });
+  items.push({ act: "reset", label: "Reset time", icon: ICONS.reset });
+  items.push({ sep: true });
+  items.push({ act: "del", label: "Delete task", icon: ICONS.del, danger: true });
+  return items;
+}
+
+function openTaskMenu(id, opener) {
+  const t = state.tasks.find((x) => x.id === id);
+  if (!t) return;
+  menuTaskId = id;
+  menuOpener = opener;
+  $("#taskMenuName").textContent = t.name;
+  $("#taskMenuList").innerHTML = menuItems(t).map((it) => it.sep
+    ? '<div class="tmSep" role="separator"></div>'
+    : `<button type="button" role="menuitem" data-menu-act="${it.act}"${it.danger ? ' class="danger"' : ""}>${it.icon}<span>${it.label}</span></button>`).join("");
+  opener.setAttribute("aria-expanded", "true");
+  positionMenu(opener);
+  const el = $("#taskMenu");
+  if (el.showPopover) { if (!el.matches(":popover-open")) el.showPopover(); } else el.hidden = false;
+  el.querySelector("[role='menuitem']")?.focus({ preventScroll: true });
+}
+
+/* Anchor under the button, nudged back inside the window on narrow screens. */
+function positionMenu(opener) {
+  const el = $("#taskMenu");
+  const r = opener.getBoundingClientRect();
+  el.style.visibility = "hidden";
+  el.style.left = "0px";
+  el.style.top = "0px";
+  const w = el.offsetWidth || 200;
+  const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+  const below = r.bottom + 6;
+  const h = el.offsetHeight || 220;
+  const top = below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 6) : below;
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+  el.style.visibility = "";
+}
+
+function closeTaskMenu() {
+  const el = $("#taskMenu");
+  if (el.matches(":popover-open")) el.hidePopover();
+  else el.hidden = true;
+  if (menuOpener) menuOpener.setAttribute("aria-expanded", "false");
+  menuOpener = null;
+  menuTaskId = null;
+}
+
+function toggleTaskLibrary(id) {
+  const t = state.tasks.find((x) => x.id === id);
+  if (!t) return;
+  if (taskInLibrary(t)) removeTaskFromLibrary(t);
+  else saveTaskToLibrary(t);
+  render();
+}
+
+function initTaskMenu() {
+  const el = $("#taskMenu");
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-menu-act]");
+    if (!b || !menuTaskId) return;
+    const id = menuTaskId, act = b.dataset.menuAct;
+    closeTaskMenu();
+    if (act === "edit") openTaskDlg(id);
+    else if (act === "del") deleteTask(id);
+    else if (act === "reopen") reopenTask(id);
+    else if (act === "reset") resetTaskTime(id);
+    else if (act === "act") toggleActive(id);
+  });
+  // Escape, moving focus away, or tapping elsewhere all close it.
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closeTaskMenu(); menuOpener?.focus(); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const list = [...el.querySelectorAll("[role='menuitem']")];
+    const i = list.indexOf(document.activeElement);
+    list[(i + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]?.focus();
+  });
+  // A popover is light-dismissed when you click outside; hide our state with it.
+  el.addEventListener("toggle", (e) => { if (e.newState === "closed") { menuOpener?.setAttribute("aria-expanded", "false"); menuOpener = null; menuTaskId = null; } });
+  document.addEventListener("click", (e) => {
+    if (!menuTaskId || e.target.closest("#taskMenu") || e.target.closest("[data-act='more']")) return;
+    closeTaskMenu();
+  });
+  window.addEventListener("resize", () => { if (menuTaskId && menuOpener) positionMenu(menuOpener); });
 }

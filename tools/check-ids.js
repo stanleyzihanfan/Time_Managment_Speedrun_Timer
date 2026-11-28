@@ -40,9 +40,15 @@ for (const [id, files] of used) {
   }
 }
 
-// report unused ids (informational)
-const unused = [...htmlIds].filter((id) => !used.has(id));
-if (unused.length) console.log(`INFO unused html ids: ${unused.join(", ")}`);
+// report unused ids. A control that nothing references is a dead button: this check is what
+// would have caught the Analytics button whose only wiring was an export nobody called.
+// Headings and other static labels are addressed only by CSS/ARIA; the buttons are the point.
+const STATIC = new Set(["anTitle"]);
+const unused = [...htmlIds].filter((id) => !used.has(id) && !STATIC.has(id));
+if (unused.length) {
+  console.log(`UNWIRED html ids: ${unused.join(", ")}  (nothing in js/ references them)`);
+  problems++;
+}
 
 // sanity: duplicate ids in html
 const all = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
