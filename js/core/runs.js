@@ -41,7 +41,7 @@ export function cleanSplit(s) {
   };
 }
 
-function cleanRun(r) {
+export function cleanRun(r) {
   return {
     id: String(r.id || uid()),
     startedAt: Number(r.startedAt) || 0,
