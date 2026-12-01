@@ -14,13 +14,14 @@ import { initSettings } from "./features/settings.js";
 import { initSync, schedulePush } from "./features/sync.js";
 import { onKey } from "./features/keys.js";
 import { initRuns } from "./core/runs.js";
+import { loadAliases } from "./core/aliases.js";
 import { initLibrary } from "./features/library.js";
 import { initAnalytics } from "./features/analytics.js";
 import { initInspector } from "./features/inspector.js";
-import { devMode } from "./features/prefs.js";
 
-// History and library must be loaded before anything renders or captures.
+// History, aliases and library must be loaded before anything renders or captures.
 initRuns();
+loadAliases();
 initPrefs();
 
 setRenderer(render);
@@ -46,7 +47,7 @@ setInterval(updateTimes, 100);
 initSync();
 showPendingToast();
 
-// Dev mode marker so it is obvious when the app is in an editable state.
-if (devMode()) document.documentElement.dataset.dev = "on";
+// initPrefs() already stamped <html data-dev="on|off">: CSS uses it to keep dev affordances
+// out of a normal visit entirely.
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

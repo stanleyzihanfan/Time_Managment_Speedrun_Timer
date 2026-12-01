@@ -98,7 +98,11 @@ export function save() {
   state.schema = SCHEMA;
   state.updatedAt = now();
   persist();
-  subscribers.forEach((fn) => fn());
+  // One subscriber that throws (or fails to return) must never stop the others: the redraw and
+  // the cloud push are independent jobs, and a broken renderer cannot be allowed to cost the push.
+  for (const fn of subscribers) {
+    try { fn(); } catch (e) { console.warn("A save listener failed:", e); }
+  }
 }
 
 export function mutate(fn) {

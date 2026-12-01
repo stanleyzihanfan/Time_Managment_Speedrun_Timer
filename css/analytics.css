@@ -333,3 +333,91 @@ kbd {
 .anFirst p { margin: 0 0 10px; }
 .anFirstList { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 8px; }
 .anFirstList li { line-height: 1.45; }
+
+/* ---------- figures table (recorded points / tasks in a run) ----------
+   One shared grid so a task page and a run page line up the same way. Columns:
+   when | run-or-name | est | actual | delta | state | actions. */
+.ptHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 16px 0 6px; }
+.ptHead h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.ptList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ptRow {
+  display: grid; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 7px;
+  grid-template-columns: 8.5em minmax(0, 1fr) 4.2em 4.2em 4.6em 5em auto;
+  font-size: 13px;
+}
+.ptRow:nth-child(even) { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.ptHeadRow {
+  background: none; font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); font-weight: 600; padding-top: 0; padding-bottom: 4px;
+  border-bottom: 1px solid var(--line); border-radius: 0;
+}
+.ptHeadRow span { white-space: nowrap; }
+.ptRow.live { outline: 1px dashed var(--ahead); outline-offset: -2px; }
+.ptWhen { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ptName { min-width: 0; overflow-wrap: anywhere; }
+.ptNum { text-align: right; font-variant-numeric: tabular-nums; }
+.ptHeadRow .ptNum { text-align: right; }
+.ptDelta { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
+.ptDelta.ahead { color: var(--ahead); }
+.ptDelta.behind { color: var(--behind); }
+.ptDone { font-size: 12px; }
+.ptDone.ahead { color: var(--ahead); }
+.ptActs { display: flex; gap: 4px; justify-content: flex-end; }
+.ptDel, .ptOpen {
+  padding: 2px 8px; min-height: 26px; font-size: 12px; border-radius: 6px;
+  background: none; border: 1px solid var(--line); color: var(--muted);
+}
+.ptDel:hover { color: var(--behind); border-color: var(--behind); }
+.ptOpen:hover { color: var(--text); border-color: var(--gold); }
+.ptRowEmpty { display: block; padding: 12px 8px; }
+
+/* In dev mode the values in those tables are clickable: make that visible, not surprising. */
+html[data-dev="on"] .ptRow [data-bind]:hover { background: color-mix(in srgb, var(--gold) 22%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 45%, transparent); border-radius: 4px; }
+html[data-dev="on"] .ptRow [data-bind]:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+/* ---------- run page ---------- */
+.runDetail .detailTitle { font-size: 20px; }
+.rpList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rpRow {
+  display: grid; gap: 8px; align-items: center; padding: 8px; border-radius: 8px;
+  background: var(--panel-hi);
+  grid-template-columns: minmax(0, 1.2fr) minmax(60px, 1.6fr) 4.2em 4.2em 4.6em 5em 2em;
+  font-size: 13px;
+}
+.rpName {
+  text-align: left; background: none; border: 0; padding: 2px 4px; border-radius: 6px;
+  color: var(--text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere;
+}
+.rpName:hover, .rpName:focus-visible { background: color-mix(in srgb, var(--gold) 18%, transparent); outline: none; }
+.rpTrack { min-width: 0; }
+
+/* segmented run bar: a segment names its task and opens that task's page */
+.runBar[role="group"] .runSeg { cursor: pointer; transition: opacity .12s, filter .12s; }
+.runBar[role="group"] .runSeg:hover, .runBar[role="group"] .runSeg:focus-visible { opacity: 1; filter: brightness(1.25); outline: 1px solid var(--text); outline-offset: 1px; }
+.runSeg.c1 { background: var(--ahead); }
+.runSeg.c2 { background: color-mix(in srgb, var(--gold) 60%, var(--behind)); }
+.runSeg.c3 { background: color-mix(in srgb, var(--ahead) 55%, var(--gold)); }
+
+/* the run date doubles as the "open this run" control in the list */
+.runOpen { background: none; border: 0; padding: 2px 6px; border-radius: 6px; color: inherit; text-align: left; }
+.runOpen:hover, .runOpen:focus-visible { background: var(--panel-hi); outline: none; }
+.runOpen .runDate { font-weight: 600; font-size: 14px; }
+
+/* dev form: add a task to a recorded run */
+.addPoint {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 10px;
+  border: 1px dashed var(--gold); border-radius: 10px; background: color-mix(in srgb, var(--gold) 6%, transparent);
+}
+.addPoint .label { font-size: 12px; font-weight: 600; color: var(--gold); }
+.addPoint select, .addPoint input { padding: 6px 8px; min-height: 32px; font-size: 13px; border-radius: 6px; }
+.addPoint input { width: 10em; }
+
+/* Narrow screens: drop the grid alignment rather than squeeze seven columns. */
+@media (max-width: 640px) {
+  .ptRow, .rpRow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .ptHeadRow { display: none; }
+  .ptRow .ptWhen { flex: 1 1 auto; }
+  .ptRow .ptActs { margin-left: auto; }
+  .rpRow .rpName { flex: 1 1 100%; }
+  .rpRow .rpTrack { flex: 1 1 100%; }
+}

@@ -5,9 +5,11 @@ export const RUNS_KEY = "timerOrganizer.runs.v1";
 export const CFG_KEY = "timerOrganizer.firebase";
 export const PREF_KEY = "timerOrganizer.prefs";
 export const PENDING_TOAST_KEY = "timerOrganizer.pendingToast";
+export const ALIAS_KEY = "timerOrganizer.aliases.v1";
 
 // Data format version. Bump when the saved shape changes (sanitize() must understand old data).
-export const SCHEMA = 2;
+// 3: history splits carry their own id, so a single point is addressable.
+export const SCHEMA = 3;
 
 // Default cap on stored run-history entries. 0 and -1 both mean "keep forever".
 export const DEFAULT_HISTORY_CAP = 300;

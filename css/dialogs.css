@@ -22,7 +22,8 @@ dialog h3 { margin: 10px 0 0; font-size: 16px; }
 .notice.success { border-left-color: var(--ahead); background: color-mix(in srgb, var(--ahead) 20%, transparent); }
 .notice.error { border-left-color: var(--behind); background: color-mix(in srgb, var(--behind) 20%, transparent); }
 
-/* Toasts. The container is a popover so it shows above open dialogs too. */
+/* Toasts. The container is a popover so it shows above open dialogs too; while a modal dialog is
+   open the toast module moves it inside that dialog (outside it would be inert and unclickable). */
 #toasts {
   position: fixed; inset: auto 0 calc(16px + env(safe-area-inset-bottom)) 0;
   width: min(92vw, 420px); margin: 0 auto; padding: 0; border: 0; background: none; overflow: visible; color: inherit;

@@ -15,13 +15,14 @@ export function initSettings() {
     $("#themeSel").value = prefs.theme;
     $("#syncToggle").checked = prefs.syncEnabled !== false;
     $("#historyCap").value = String(prefs.historyCap);
-    $("#devModeChk").checked = devMode();
-    // The switch only appears once ?dev=1 has been used on this device.
-    $("#devModeChk").disabled = !prefs.devMode && !new URLSearchParams(location.search).has("dev");
-    $("#devHint").textContent = $("#devModeChk").disabled
-      ? "Open the app with ?dev=1 once to unlock this switch."
-      : "Click any value on the main screen to edit it. A running task's time stays locked.";
-    $("#devJsonRow").hidden = !devMode();
+    // Dev mode only exists while ?dev=1 is on the URL: with it off there is no switch to show.
+    const dev = devMode();
+    $("#devBlock").hidden = !dev;
+    if (dev) {
+      $("#devModeChk").checked = true;
+      $("#devHint").textContent = "Click any value on the main screen or in analytics to edit it. A running task's time stays locked.";
+      $("#devJsonRow").hidden = false;
+    }
     updatePopUI();
     $("#settingsDlg").showModal();
   };
@@ -39,12 +40,12 @@ export function initSettings() {
     toast(capIsForever() ? "History will be kept forever." : `Keeping the newest ${prefs.historyCap} runs${removed ? ` (removed ${removed})` : ""}.`, "info");
   };
 
-  // Dev mode unlock: requires ?dev=1 at least once, then it is a normal toggle.
+  // Dev mode is on for the whole visit once ?dev=1 was used; unticking it only turns the
+  // click-to-edit affordances off for this session (the flag itself is not persisted).
   $("#devModeChk").onchange = (e) => {
     if (e.target.checked) unlockDev(true);
-    else { prefs.devMode = false; savePrefs(); }
-    $("#devJsonRow").hidden = !devMode();
-    toast(e.target.checked ? "Dev mode on: click any value to edit it." : "Dev mode off.", "info");
+    else { unlockDev(false); prefs.devMode = false; savePrefs(); }
+    toast(e.target.checked ? "Dev mode on: click any value to edit it." : "Dev mode off (reload with ?dev=1 to get it back).", "info");
     refresh();
   };
 

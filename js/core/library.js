@@ -1,9 +1,14 @@
-// Saved task sets ("catalogue"). A library entry stores a blueprint - name / estimate / tags -
-// and never live per-run facts (elapsed, done, ids). Restoring re-instantiates the blueprint and
-// merges into tasks that already exist by nameKey, so loading twice is harmless.
+// Saved task sets ("catalogue"). A library entry is a folder of member tasks: the members are
+// plain blueprints - name / estimate / tags - and never live per-run facts. Restoring
+// re-instantiates the blueprint and merges into tasks that already exist by nameKey, so loading
+// twice is harmless.
+//
+// A task can be a member of one set at a time (the guaranteed invariant); moving it to another
+// set is a transfer, not a copy. A set may be empty and a set has tags of its own, exactly like
+// a task does.
 import { LIB_KEY } from "./constants.js";
 import { now, uid } from "./util.js";
-import { cleanTags } from "./tagdata.js";
+import { cleanTags, tagKey } from "./tagdata.js";
 import { nameKey, uniqueName } from "./names.js";
 import { blank, replaceState, state } from "./state.js";
 
@@ -12,7 +17,11 @@ export const store = { entries: [], tombstones: {} };
 /* ---------- clean ---------- */
 export function cleanBlueprint(bp) {
   const name = String((bp && bp.name) || "Task").trim().slice(0, 80) || "Task";
+  // `id` ties a set member to the registered task it came from, so a task row can say "saved in
+  // <set>" without matching names. It is not required: sets saved before this shape have none.
+  const id = bp && bp.id ? String(bp.id) : "";
   return {
+    ...(id ? { id } : {}),
     name,
     est: Math.max(0, Number(bp.est) || 0),
     tags: cleanTags(bp.tags),
@@ -20,14 +29,22 @@ export function cleanBlueprint(bp) {
 }
 
 export function cleanEntry(e) {
-  const tasks = (Array.isArray(e.tasks) ? e.tasks : []).map(cleanBlueprint);
+  // One member per task name: a hand-edited or merged file must not hold the same task twice.
+  const seen = new Set();
+  const members = (Array.isArray(e.tasks) ? e.tasks : []).map(cleanBlueprint).filter((t) => {
+    const k = nameKey(t.name);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
   return {
     id: String(e.id || uid()),
     name: String(e.name || "Saved set").trim().slice(0, 80) || "Saved set",
     isTemplate: !!e.isTemplate,
+    tags: cleanTags(e.tags),
     createdAt: Number(e.createdAt) || now(),
     updatedAt: Number(e.updatedAt) || 0,
-    tasks,
+    tasks: members,
   };
 }
 
@@ -64,18 +81,24 @@ export function entryNameTaken(name, exceptId = null) {
   return store.entries.some((e) => e.id !== exceptId && nameKey(e.name) === nameKey(name));
 }
 
-/* Save a set of tasks as a new entry (or overwrite an existing one by id). */
-export function saveEntry({ id = null, name, tasks, isTemplate = false }) {
+/*
+ * Save a set (or overwrite an existing one by id). `tasks` are the members.
+ * An empty set is legitimate (it can be emptied after it was made), so it is always allowed.
+ */
+export function saveEntry({ id = null, name, tasks, isTemplate = false, tags, allowEmpty = true }) {
   const exists = id ? findEntry(id) : null;
+  // saveEntry() is documented as "create or overwrite by id"; a fresh id is a create.
   const entry = cleanEntry({
-    id: exists ? exists.id : uid(),
-    name: uniqueEntryName(name || "Saved set", exists ? exists.id : null),
+    // An explicit id is honoured (a create that needs its id before the repaint); otherwise mint one.
+    id: exists ? exists.id : id ? String(id) : uid(),
+    name: exists && !name ? exists.name : uniqueEntryName(name || "Saved set", exists ? exists.id : null),
     isTemplate: isTemplate || (exists ? exists.isTemplate : false),
+    tags: tags !== undefined ? tags : exists ? exists.tags : [],
     createdAt: exists ? exists.createdAt : now(),
     updatedAt: now(),
     tasks,
   });
-  if (!entry.tasks.length) throw new Error("Nothing to save: pick at least one task.");
+  if (!entry.tasks.length && !allowEmpty) throw new Error("A set needs at least one task.");
   if (exists) Object.assign(exists, entry);
   else store.entries.push(entry);
   const ok = persistLibrary();
@@ -84,7 +107,22 @@ export function saveEntry({ id = null, name, tasks, isTemplate = false }) {
   return entry;
 }
 
-function uniqueEntryName(name, exceptId) {
+/*
+ * Make a new set, empty. `beforeSave` runs before the store notifies its listeners: a new set is
+ * meant to be open (expanded) straight away, and the notification already repaints, so the caller
+ * that marks it open must do so first or the repaint would show it closed.
+ */
+export function createEntry(name = "New set", tags = [], { beforeSave = null } = {}) {
+  if (beforeSave) {
+    // The id is minted here so `beforeSave` can name it; saveEntry() keeps an id it is given.
+    const id = uid();
+    beforeSave(id);
+    return saveEntry({ id, name, tasks: [], tags, allowEmpty: true });
+  }
+  return saveEntry({ name, tasks: [], tags, allowEmpty: true });
+}
+
+export function uniqueEntryName(name, exceptId) {
   return uniqueName(name, store.entries.filter((e) => e.id !== exceptId).map((e) => e.name));
 }
 
@@ -97,6 +135,16 @@ export function setEntryName(id, name, allowDuplicate = false) {
   const e = findEntry(id);
   if (!e) return;
   e.name = allowDuplicate ? String(name || e.name).trim().slice(0, 80) || e.name : uniqueEntryName(name, id);
+  e.updatedAt = now();
+  persistLibrary();
+  changed();
+}
+
+/* Replace a set's own tags. */
+export function setEntryTags(id, tags) {
+  const e = findEntry(id);
+  if (!e) return;
+  e.tags = cleanTags(tags);
   e.updatedAt = now();
   persistLibrary();
   changed();
@@ -137,6 +185,100 @@ export function duplicateEntry(id) {
   return copy;
 }
 
+/* ---------- membership ---------- */
+const sameTask = (bp, key) => nameKey(bp.name) === key;
+
+export function inEntry(entry, task) {
+  const t = typeof task === "string" ? { name: task } : task;
+  return !!entry && entry.tasks.some((bp) => sameTask(bp, nameKey(t.name)));
+}
+
+/* Every set holding this task (normally 0 or 1; a merged or imported library may hold more). */
+export function setsOfTask(task) {
+  if (!task || !task.name) return [];
+  const k = nameKey(task.name);
+  return store.entries.filter((e) => e.tasks.some((bp) => sameTask(bp, k)));
+}
+
+/* The one set holding a task, or null. */
+export const setOfTask = (task) => setsOfTask(task)[0] || null;
+
+/* Blueprint for a live task: name / estimate / tags, plus its id so the link survives a rename. */
+export const blueprintOf = (t) => ({ id: t.id, name: t.name, est: t.est, tags: t.tags.map((g) => ({ ...g })) });
+
+/*
+ * Add a task to a set. Returns { entry, created, updated } - `created` is true when the member
+ * was new, `updated` when the set already had that task and its estimate/tags were refreshed.
+ */
+export function addMember(entryId, task) {
+  const e = findEntry(entryId);
+  if (!e) return null;
+  const bp = cleanBlueprint(blueprintOf(task));
+  const k = nameKey(bp.name);
+  const i = e.tasks.findIndex((x) => sameTask(x, k));
+  const updated = i >= 0;
+  if (updated) e.tasks[i] = { ...bp };
+  else e.tasks.push(bp);
+  e.updatedAt = now();
+  persistLibrary();
+  changed();
+  return { entry: e, created: !updated, updated };
+}
+
+/* "Add or refresh this task in the library" from the task row: update in place when the task is
+ * already saved anywhere, otherwise put it in `preferId` (or a set named after it, or a new one). */
+export function saveTask(task, { preferId = null } = {}) {
+  const current = setOfTask(task);
+  // Every path answers { created, updated, entry } - the shape callers report on, whether the
+  // set was made for this task or the task joined one that already existed.
+  if (current) return { ...addMember(current.id, task), created: false, updated: true, entry: current };
+  let target = preferId ? findEntry(preferId) : null;
+  // A set named after the task is the one-task-set behaviour: adding "Walk" twice updates
+  // "Walk" instead of making a second set.
+  if (!target) target = store.entries.find((e) => nameKey(e.name) === nameKey(task.name)) || null;
+  const createdSet = !target;
+  if (createdSet) target = saveEntry({ name: task.name, tasks: [blueprintOf(task)], allowEmpty: true });
+  return { ...addMember(target.id, task), created: createdSet, updated: !createdSet, entry: target };
+}
+
+/* Drop a task out of a set (by name). The set stays, even if it becomes empty. */
+export function removeMember(entryId, taskName) {
+  const e = findEntry(entryId);
+  if (!e) return null;
+  const before = e.tasks.length;
+  e.tasks = e.tasks.filter((bp) => !sameTask(bp, nameKey(taskName)));
+  if (e.tasks.length === before) return null;
+  e.updatedAt = now();
+  persistLibrary();
+  changed();
+  return e;
+}
+
+/* Move a task from whichever set holds it into `toId` (dropping it from the others). */
+export function moveTask(task, toId) {
+  const target = findEntry(toId);
+  if (!target) return null;
+  const from = setsOfTask(task);
+  for (const e of from) if (e.id !== toId) removeMember(e.id, task.name);
+  return { ...addMember(toId, task), from };
+}
+
+/*
+ * Swap the home of two tasks between sets: a goes to b's set, b goes to a's set, each carrying
+ * its current estimate and tags. A task that was in no set simply ends up in the other's.
+ */
+export function exchangeTasks(a, b) {
+  const sa = setOfTask(a), sb = setOfTask(b);
+  if (sa && sb && sa.id === sb.id) return { same: true };
+  for (const e of setsOfTask(a)) removeMember(e.id, a.name);
+  for (const e of setsOfTask(b)) removeMember(e.id, b.name);
+  // a fills b's old place and b fills a's. If one side had no set, the other side's set takes
+  // both (nothing else exists to exchange it with).
+  if (sb) addMember(sb.id, a); else saveTask(a, { preferId: sa ? sa.id : null });
+  if (sa) addMember(sa.id, b); else saveTask(b, { preferId: sb ? sb.id : null });
+  return { a: setOfTask(a), b: setOfTask(b) };
+}
+
 /* "My routine" from a full app export file -> a library entry. Validated before touching state. */
 export function entryFromImport(raw) {
   const s = raw && raw.state ? raw.state : raw;
@@ -164,9 +306,9 @@ export function hydrate(blueprints) {
       merged++;
       // Merge never overwrites a time you already tracked; it only fills gaps.
       if (!t.est && bp.est) t.est = bp.est;
-      const have = new Set(t.tags.map((g) => g.color + "|" + g.name.toLowerCase()));
+      const have = new Set(t.tags.map((g) => tagKey(g)));
       for (const g of bp.tags) {
-        const k = g.color + "|" + g.name.toLowerCase();
+        const k = tagKey(g);
         if (!have.has(k)) { t.tags.push({ ...g }); have.add(k); }
       }
     } else {
@@ -216,10 +358,13 @@ export function sortedEntries() {
   return [...store.entries].sort((a, b) => Number(b.isTemplate) - Number(a.isTemplate) || a.name.localeCompare(b.name));
 }
 
+/* Search sets by their own name, tags, and their member tasks. */
 export function searchEntries(q) {
   const s = String(q || "").trim().toLowerCase();
   if (!s) return sortedEntries();
   return sortedEntries().filter((e) =>
-    e.name.toLowerCase().includes(s) || e.tasks.some((t) => t.name.toLowerCase().includes(s))
+    e.name.toLowerCase().includes(s) ||
+    e.tags.some((g) => String(g.name || "").toLowerCase().includes(s)) ||
+    e.tasks.some((t) => t.name.toLowerCase().includes(s))
   );
 }

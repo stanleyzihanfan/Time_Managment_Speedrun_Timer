@@ -4,11 +4,12 @@ import { state, selTask } from "../core/state.js";
 import { view, bulkSel } from "../core/view.js";
 import { fmt, fmtDiff, live, liveOff, totalTime, remainingTotal } from "../core/time.js";
 import { now, esc } from "../core/util.js";
+import { nameKey } from "../core/names.js";
 import { tagChip } from "../features/tags.js";
 import { visibleTasks, renderListBar } from "../features/listbar.js";
 import { markBind } from "../features/inspector.js";
 import { devMode } from "../features/prefs.js";
-import { taskInLibrary } from "../features/library.js";
+import { taskInLibrary, setOfTask, TASK_DRAG_TYPE } from "../features/library.js";
 
 let refs = {}; // id -> { diff, time, ... } elements, so the 100ms tick doesn't rebuild the list
 
@@ -16,7 +17,16 @@ const ICON_BOOK = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="
 const ICON_MORE = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/></svg>`;
 
 /* Full redraw. Call after anything that changes the list, selection, filters or buttons. */
-export function render() {
+/*
+ * `libEntries` lets a caller supply the library as it stands right now. state.save() snapshots
+ * every store *before* it notifies, so a repaint triggered by the library listener would read a
+ * library that does not yet hold the task being saved - and draw its book button as "not saved".
+ */
+let lastLibEntries = null;
+
+export function render({ libEntries = null } = {}) {
+  // The library, not the pre-notify snapshot in state.save(), decides the book button.
+  if (libEntries) lastLibEntries = libEntries;
   const vis = visibleTasks();
   const visIds = new Set(vis.map((t) => t.id));
   for (const id of [...bulkSel]) if (!visIds.has(id)) bulkSel.delete(id); // never act on hidden tasks
@@ -37,14 +47,19 @@ export function render() {
     const box = view.bulk ? `<input type="checkbox" tabindex="-1" aria-hidden="true"${checked ? " checked" : ""}>` : "";
     // Two controls instead of five: a library toggle (the one action worth a direct hit) and a
     // menu for the rest. The menu is a popover, so it escapes the row's clipping.
-    const inLib = taskInLibrary(t);
+    const home = lastLibEntries ? lastLibEntries.find((e) => e.tasks.some((bp) => nameKey(bp.name) === nameKey(t.name))) || null : setOfTask(t);
+    const inLib = !!home && (lastLibEntries ? home.tasks.some((bp) => nameKey(bp.name) === nameKey(t.name)) : taskInLibrary(t));
+    // The book button says which set holds this task (the library is folders now), or offers to
+    // put it into one when it is not saved.
+    const libTitle = inLib ? `In the set “${home.name}” - click to change or remove it` : "Put this task in a saved set";
     const tools = view.bulk ? "" :
       `<span class="tools">` +
       `<button type="button" class="toolLib${inLib ? " on" : ""}" data-act="lib" aria-pressed="${inLib}"` +
-      ` title="${inLib ? "In the library - click to remove" : "Add to library"}"` +
-      ` aria-label="${inLib ? "Remove from library" : "Add to library"}">${ICON_BOOK}</button>` +
+      ` title="${esc(libTitle)}"` +
+      ` aria-label="${inLib ? `In the set ${esc(home.name)}: change or remove` : "Put this task in a saved set"}">${ICON_BOOK}</button>` +
       `<button type="button" class="toolMore" data-act="more" aria-haspopup="menu" aria-expanded="false"` +
       ` title="More actions" aria-label="More actions for ${esc(t.name)}">${ICON_MORE}</button></span>`;
+    const libTag = home ? `<span class="libTag" title="Saved in the set “${esc(home.name)}”">${esc(home.name)}</span>` : "";
     const tags = t.tags.length ? `<span class="tags">${t.tags.map((g) => tagChip(g)).join("")}</span>` : "";
     const badges =
       (t.active === false ? '<span class="badge warn">not counted</span>' : "") +
@@ -54,7 +69,9 @@ export function render() {
     const devEdit = devMode() ? '<button type="button" class="devEdit" aria-label="Edit name (dev)" title="Dev mode: edit name">✎</button>' : "";
     li.innerHTML =
       `<span class="name">${box}<span class="nameText">${esc(t.name)}</span>${badges}${devEdit}</span><span class="diff"></span><span class="time"></span>` +
-      `<span class="meta"><span class="est">Estimate ${fmt(t.est)}${t.done ? " · finished" : ""}</span>${tags}</span>` + tools;
+      `<span class="meta"><span class="est">Estimate ${fmt(t.est)}${t.done ? " · finished" : ""}</span>${tags}${libTag}</span>` + tools;
+    // A task can be dragged onto a set in the Library dialog to put it there.
+    if (!view.bulk) { li.draggable = true; li.dataset.dragTask = t.id; }
     ul.appendChild(li);
     const est = li.querySelector(".est");
     const nameBtn = li.querySelector(".devEdit");
@@ -99,6 +116,24 @@ export function render() {
   markBind(topTotal, "app.totalAccum");
 
   updateTimes();
+}
+
+/*
+ * Dragging a task row onto a set folder. The row carries the id; the library dialog's list owns
+ * the drop side (it knows about sets), so all this needs to do is say which task is travelling.
+ */
+export function wireTaskDrag(el = $("#splits")) {
+  el.addEventListener("dragstart", (e) => {
+    const li = e.target.closest("li.split[data-drag-task]");
+    if (!li) return;
+    try {
+      e.dataTransfer.setData(TASK_DRAG_TYPE, JSON.stringify({ id: li.dataset.dragTask }));
+      e.dataTransfer.setData("text/plain", li.dataset.dragTask);
+      e.dataTransfer.effectAllowed = "move";
+    } catch {}
+    li.classList.add("dragging");
+  });
+  el.addEventListener("dragend", (e) => e.target.closest?.("li.split")?.classList.remove("dragging"));
 }
 
 function setDiff(el, diffMs, dec) {

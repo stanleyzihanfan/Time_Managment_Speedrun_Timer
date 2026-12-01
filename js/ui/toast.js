@@ -2,7 +2,25 @@
 import { $ } from "../core/dom.js";
 import { PENDING_TOAST_KEY } from "../core/constants.js";
 
+/*
+ * A dialog opened with showModal() makes everything outside it inert, so a toast that lives in
+ * <body> is visible but unreachable: its "Undo" cannot be clicked. While a modal dialog is open,
+ * the toast container is moved inside it (the last dialog in the open list), and put back in
+ * <body> as soon as none is left. The popover is for the non-modal case, where it also has to
+ * paint above a plain pop-out window.
+ */
+const OPEN_DIALOGS = "dialog[open]";
+
+function homeFor(box) {
+  const open = [...document.querySelectorAll(OPEN_DIALOGS)];
+  const target = open[open.length - 1];
+  if (target && !target.contains(box)) target.appendChild(box);
+  else if (!target && box.parentElement !== document.body) document.body.appendChild(box);
+  return !!target;
+}
+
 function popoverShow(box) {
+  homeFor(box);
   try {
     if (!box.showPopover) return;
     if (box.matches(":popover-open")) box.hidePopover();
@@ -11,6 +29,8 @@ function popoverShow(box) {
 }
 function popoverHide(box) {
   try { if (box.hidePopover && box.matches(":popover-open")) box.hidePopover(); } catch {}
+  // Nothing open any more: the box goes home so the next modal can adopt it again.
+  if (!document.querySelector(OPEN_DIALOGS)) homeFor(box);
 }
 
 export function toast(message, { type = "info", action = null, ms } = {}) {

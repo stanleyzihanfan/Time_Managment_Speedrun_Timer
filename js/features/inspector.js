@@ -14,45 +14,41 @@ import { $ } from "../core/dom.js";
 import { state, findTask, mutate, save, commit, sanitize, replaceState } from "../core/state.js";
 import { view, refresh } from "../core/view.js";
 import { nameTaken } from "../core/names.js";
-import { renameInHistory, persistRuns, store as runStore } from "../core/runs.js";
+import { renameInHistory, persistRuns, store as runStore, runsState, findRun, findSplit, updateSplit, setRunOffTrack, setRunEndedAt } from "../core/runs.js";
+import { aliasesState, loadAliases, persistAliases, store as aliasStore } from "../core/aliases.js";
 import * as lib from "../core/library.js";
 import { devMode } from "./prefs.js";
 import { toast } from "../ui/toast.js";
 
 /* ---------- helpers ---------- */
-export function parseDuration(input, kind) {
-  const raw = String(input || "").trim();
-  if (!raw) return null;
-  // "25m" or a bare number: minutes
-  const mins = raw.match(/^([\d.]+)\s*m(in)?$/i);
-  if (mins) return Math.round(parseFloat(mins[1]) * 60000);
-  const parts = raw.split(":").map((p) => p.trim());
-  if (parts.length === 2) {
-    const m = Number(parts[0]), s = Number(parts[1]);
-    if (!Number.isFinite(m) || !Number.isFinite(s)) return null;
-    return Math.round((m * 60 + s) * 1000);
-  }
-  if (parts.length === 3) {
-    const h = Number(parts[0]), m = Number(parts[1]), s = Number(parts[2]);
-    if (![h, m, s].every(Number.isFinite)) return null;
-    return Math.round((h * 3600 + m * 60 + s) * 1000);
-  }
-  return null;
-}
-
-/* "12:34" / "1:02:03" for editing - same shape accepted back. */
-export function toDurationInput(ms) {
-  ms = Math.max(0, Math.round(ms / 1000) * 1000);
-  const s = Math.floor(ms / 1000);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
-}
+// Duration parsing lives in ui/duration.js so dialogs built in JS can share it; re-exported here
+// because every existing caller imports it from the inspector.
+import { parseDuration, toDurationInput } from "../ui/duration.js";
+export { parseDuration, toDurationInput };
 
 function toIsoInput(ms) {
   if (!ms) return "";
   const d = new Date(ms);
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function toDateTimeInput(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/* Accepts "YYYY-MM-DD HH:MM" and "YYYY-MM-DD". */
+function fromDateTimeInput(text) {
+  const raw = String(text || "").trim();
+  const m = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), 0, 0);
+    return Number.isFinite(d.getTime()) ? d.getTime() : null;
+  }
+  return fromIsoInput(raw);
 }
 
 function fromIsoInput(s) {
@@ -198,6 +194,49 @@ const BINDINGS = {
     read: () => ({ value: state.running, editable: true }),
     write: (v) => mutate(() => { state.running = !!v; if (v && !state.segStart) state.segStart = Date.now(); }),
   },
+  /* ---------- recorded history points (analytics, dev mode) ----------
+   * The element carries data-run / data-split. A point on the in-progress run is not stored
+   * anywhere yet, so it stays locked until the run is folded. */
+  "split.elapsed": {
+    kind: "ms",
+    read: (el) => ({ value: splitOf(el)?.elapsed || 0, editable: !!splitOf(el) && !isLiveRun(el), why: LIVE_WHY }),
+    write: (v, el) => { updateSplit(runIdOf(el), el.dataset.split, { elapsed: v }); },
+    text: toDurationInput,
+  },
+  "split.est": {
+    kind: "ms",
+    read: (el) => ({ value: splitOf(el)?.est || 0, editable: !!splitOf(el) && !isLiveRun(el), why: LIVE_WHY }),
+    write: (v, el) => { updateSplit(runIdOf(el), el.dataset.split, { est: v }); },
+    text: toDurationInput,
+  },
+  "split.name": {
+    kind: "text",
+    read: (el) => ({ value: splitOf(el)?.name || "", editable: !!splitOf(el) && !isLiveRun(el), why: LIVE_WHY }),
+    write: (v, el) => { updateSplit(runIdOf(el), el.dataset.split, { name: v }); },
+    text: (v) => String(v),
+  },
+  "run.endedAt": {
+    // Minutes matter here: a date alone would move every run to midnight.
+    kind: "iso",
+    read: (el) => ({ value: findRun(runIdOf(el))?.endedAt || 0, editable: !!findRun(runIdOf(el)), why: LIVE_WHY }),
+    write: (v, el) => { if (v != null) setRunEndedAt(runIdOf(el), v); },
+    text: toDateTimeInput,
+  },
+  "run.offTrack": {
+    kind: "ms",
+    read: (el) => ({ value: findRun(runIdOf(el))?.offTrack || 0, editable: !!findRun(runIdOf(el)), why: LIVE_WHY }),
+    write: (v, el) => { setRunOffTrack(runIdOf(el), v); },
+    text: toDurationInput,
+  },
+};
+
+/* ---------- helpers for the history bindings ---------- */
+const LIVE_WHY = "This run is still in progress. Reset or load a set to record it first.";
+const runIdOf = (el) => (el.closest("[data-run]") || el).dataset.run || "";
+const isLiveRun = (el) => runIdOf(el) === "__live__";
+const splitOf = (el) => {
+  const splitId = el.dataset.split;
+  return splitId && !isLiveRun(el) ? findSplit(el.dataset.run || el.closest("[data-run]").dataset.run, splitId) : null;
 };
 
 /* The renderer calls this on any element whose value should be editable in dev mode.
@@ -269,10 +308,12 @@ function commitEditor(save) {
     if (Number.isNaN(n)) { toast("Enter a number of minutes.", { type: "error" }); renderAll(); return; }
     value = n;
   } else if (spec.kind === "iso") {
-    value = fromIsoInput(input.value);
+    value = fromDateTimeInput(input.value);
     if (value == null) { toast("Use YYYY-MM-DD HH:MM.", { type: "error" }); renderAll(); return; }
   } else {
     value = input.value.trim();
+    // A blank text field is not an edit worth saving, but it must not silently become a
+    // cleared name either: callers that need a value re-validate it in write().
     if (!value) { renderAll(); return; }
   }
   el.classList.remove("editing");
@@ -292,7 +333,8 @@ function closeEditor(save) {
 /* ---------- raw JSON (whole state / library / history) ---------- */
 export function openDevJson() {
   const box = $("#devJson");
-  box.value = JSON.stringify({ app: "timer-organizer-devtools", state, library: lib.store, runs: runStore }, null, 2);
+  box.value = JSON.stringify(
+    { app: "timer-organizer-devtools", state, library: lib.store, runs: runsState(), aliases: aliasesState() }, null, 2);
   $("#devJsonMsg").textContent = "";
   $("#devJsonDlg").showModal();
 }
@@ -315,10 +357,14 @@ function applyDevJson() {
       runStore.tombstones = raw.runs.tombstones || {};
       persistRuns();
     }
+    if (raw.aliases && raw.aliases.next) {
+      aliasStore.next = raw.aliases.next;
+      persistAliases();
+    }
     save();
     refresh();
     msg.className = "notice success";
-    msg.textContent = `Applied: ${next.tasks.length} tasks, ${lib.store.entries.length} saved sets, ${runStore.runs.length} history entries.`;
+    msg.textContent = `Applied: ${next.tasks.length} tasks, ${lib.store.entries.length} saved sets, ${runStore.runs.length} recorded runs.`;
   } catch (e) {
     msg.className = "notice error";
     msg.textContent = "Not applied: " + e.message;
@@ -330,7 +376,10 @@ function applyDevJson() {
  * Only these bindings get a click target. Row-level actions (select / bulk toggle) must keep
  * working, so binding the whole name span is wrong: the .devEdit button carries the binding.
  */
-const CLICK_BINDS = new Set(["task.est", "task.name", "app.totalAccum"]);
+const CLICK_BINDS = new Set([
+  "task.est", "task.name", "app.totalAccum",
+  "split.elapsed", "split.est", "split.name", "run.endedAt", "run.offTrack",
+]);
 
 /* Dev mode is re-checked on click, so turning it off in Settings needs no reload. */
 export function initInspector() {

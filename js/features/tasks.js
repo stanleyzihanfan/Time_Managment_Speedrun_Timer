@@ -11,8 +11,8 @@ import { ask } from "../ui/dialogs.js";
 import { toast } from "../ui/toast.js";
 import { setDraftTags, getDraftTags, flushPendingTag } from "./tags.js";
 import { toggleBulkId } from "./bulk.js";
-import { ensureSavedBeforeDestructive, saveTaskToLibrary, removeTaskFromLibrary, taskInLibrary } from "./library.js";
-import { render } from "../ui/render.js";
+import { ensureSavedBeforeDestructive, taskInLibrary, sendTaskToLibrary, removeTaskFromLibrary, exchangeTaskWith } from "./library.js";
+import { render, wireTaskDrag } from "../ui/render.js";
 
 let editingId = null;
 
@@ -90,10 +90,11 @@ function submitTask(e) {
     else state.tasks.push({ id: uid(), name, est, elapsed: 0, done: false, tags, created: now(), active, logHistory });
   });
   $("#taskDlg").close();
-  // Renaming must carry history with it: the series stays with the task.
+  // Renaming never rewrites points already recorded: an alias keeps the series together
+  // (see core/aliases.js), so history stays an honest record of the spelling on that day.
   if (oldName && oldName !== name) {
     const n = renameInHistory(oldName, name);
-    if (n > 0) toast(`Renamed. Updated ${n} history entr${n === 1 ? "y" : "ies"} too.`, { type: "success" });
+    if (n > 0) toast(`Renamed. Earlier entries recorded as "${oldName}" stay in this task's series.`, { type: "success" });
   }
 }
 
@@ -203,6 +204,7 @@ export function initTasks() {
     select(id);
   });
   initTaskMenu();
+  wireTaskDrag($("#splits"));
 
   $("#splits").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("li.split")) {
@@ -219,6 +221,9 @@ const ICONS = {
   count: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 12.2l2.4 2.3 4.6-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   reopen: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 12a7 7 0 1 1 2.5 5.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
   del: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-10Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+  out: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 12h8m-3-3 3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 8h13m-3-3 3 3-3 3M20 16H7m3 3-3-3 3-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 let menuTaskId = null;
@@ -230,6 +235,14 @@ function menuItems(t) {
   items.push({ act: "edit", label: "Edit…", icon: ICONS.edit });
   items.push({ act: "act", label: t.active === false ? "Count in plan" : "Don't count in plan", icon: ICONS.count });
   items.push({ act: "reset", label: "Reset time", icon: ICONS.reset });
+  items.push({ sep: true });
+  if (taskInLibrary(t)) {
+    items.push({ act: "set", label: "Move to another set…", icon: ICONS.folder });
+    items.push({ act: "unset", label: "Remove from its set", icon: ICONS.out });
+  } else {
+    items.push({ act: "set", label: "Add to a set…", icon: ICONS.folder });
+  }
+  items.push({ act: "exchange", label: "Exchange with…", icon: ICONS.swap });
   items.push({ sep: true });
   items.push({ act: "del", label: "Delete task", icon: ICONS.del, danger: true });
   return items;
@@ -277,12 +290,31 @@ function closeTaskMenu() {
   menuTaskId = null;
 }
 
+/*
+ * The row's book button. A task that is not saved goes into a set (no questions asked when there
+ * is no set to choose from); a task that is saved opens its set picker, where it can be moved to
+ * another set, refreshed, or taken out - never silently deleted from the library.
+ */
 function toggleTaskLibrary(id) {
   const t = state.tasks.find((x) => x.id === id);
   if (!t) return;
-  if (taskInLibrary(t)) removeTaskFromLibrary(t);
-  else saveTaskToLibrary(t);
+  const dlg = $("#sendDlg");
+  const wasOpen = !!(dlg && dlg.open);
+  sendTaskToLibrary(t);
+  /*
+   * Only repaint when the answer was "done". Saving repaints on its own (the library listener),
+   * and repainting here would swap the row list out from under the press that is still being
+   * dispatched: the browser then retargets the click and the dialog that just opened is fed a
+   * click meant for the row. When a dialog is up, the question is still open, so nothing to do.
+   */
+  if (dlg && dlg.open && !wasOpen) return;
   render();
+}
+
+/* Row menu "Add to a set…" / "Move to another set…". */
+function openSetControl(id) {
+  const t = state.tasks.find((x) => x.id === id);
+  if (t) sendTaskToLibrary(t);
 }
 
 function initTaskMenu() {
@@ -297,6 +329,14 @@ function initTaskMenu() {
     else if (act === "reopen") reopenTask(id);
     else if (act === "reset") resetTaskTime(id);
     else if (act === "act") toggleActive(id);
+    else if (act === "set") openSetControl(id);
+    else if (act === "unset") {
+      const t = state.tasks.find((x) => x.id === id);
+      if (t) removeTaskFromLibrary(t);
+    } else if (act === "exchange") {
+      const t = state.tasks.find((x) => x.id === id);
+      if (t) exchangeTaskWith(t);
+    }
   });
   // Escape, moving focus away, or tapping elsewhere all close it.
   el.addEventListener("keydown", (e) => {

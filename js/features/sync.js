@@ -277,6 +277,8 @@ async function reconcile(name, localItems, tombstones, adopt, removeLocal) {
   return stats;
 }
 
+// A set syncs whole: its own tags and its member list travel with it, and cleanEntry() gives the
+// two devices the same shape (one member per task name) whichever way the doc arrives.
 const libDoc = (e) => ({ updatedAt: e.updatedAt || e.createdAt || 0, json: e });
 
 function adoptLibraryDoc(r) {
@@ -287,9 +289,11 @@ function adoptLibraryDoc(r) {
   else lib.store.entries.push(incoming);
 }
 
+/* Runs are synced whole as well (schema 3 gave every split an id), so a moved or merged point
+ * arrives on the other device with the rest of its run. Cleaned on the way in, like on load. */
 function adoptRunDoc(r) {
   if (!r || !r.json) return;
-  const incoming = r.json;
+  const incoming = runs.cleanRun(r.json);
   if (!incoming.id) return;
   const i = runs.store.runs.findIndex((x) => x.id === incoming.id);
   if (i >= 0) runs.store.runs[i] = incoming;

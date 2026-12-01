@@ -4,6 +4,7 @@
 import { fmtLong } from "./time.js";
 import { tagKey } from "./tagdata.js";
 import { seriesByTask } from "./runs.js";
+import { groupKey, labelFor } from "./aliases.js";
 
 /* ---------- timeframes ---------- */
 export const TIMEFRAMES = [
@@ -117,7 +118,9 @@ export function runsInRange(runs, [from, to], nowMs = Date.now()) {
   });
 }
 
-export const splitKey = (s) => s.name;
+/* A task series is identified by name, resolved through the rename aliases (core/aliases.js),
+   so an older spelling keeps pooling into the task the user renamed it to. */
+export const splitKey = (s) => groupKey(s.name);
 
 /* Project runs down to the splits that pass `keep`, keeping only what stats need. */
 function project(runs, keep) {
@@ -258,20 +261,25 @@ function taskStats(runs, nowMs) {
       const key = splitKey(s);
       let e = map.get(key);
       if (!e) {
-        e = { key, name: s.name, runs: [], tags: s.tags || [], done: 0, est: s.est, lastAt: 0 };
+        e = { key, name: s.name, runs: [], tags: s.tags || [], done: 0, est: s.est, lastAt: 0, spellings: new Set() };
         map.set(key, e);
       }
       e.name = s.name;
+      e.spellings.add(s.name);
       if (s.tags && s.tags.length) e.tags = s.tags;
       e.est = s.est;
       const at = r.endedAt || nowMs;
       if (at >= e.lastAt) { e.lastAt = at; e.lastEst = s.est; }
-      e.runs.push({ at, value: s.elapsed, est: s.est, done: !!s.done, runId: r.id, live: !!r.live, tags: s.tags || [] });
+      e.runs.push({ at, value: s.elapsed, est: s.est, done: !!s.done, runId: r.id, splitId: s.id, live: !!r.live, tags: s.tags || [] });
       if (s.done) e.done++;
     }
   }
   const out = [...map.values()];
   for (const e of out) {
+    // The rename's spelling wins over the last point's, so a renamed task reads as its live name.
+    e.name = labelFor(e.key, e.name);
+    e.formerNames = [...e.spellings].filter((x) => x !== e.name);
+    delete e.spellings;
     e.runs.sort((a, b) => a.at - b.at || (a.live ? 1 : 0) - (b.live ? 1 : 0));
     const vals = e.runs.map((x) => x.value).sort((a, b) => a - b);
     e.count = vals.length;

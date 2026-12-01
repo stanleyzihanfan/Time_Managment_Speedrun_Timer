@@ -32,7 +32,13 @@ for (const f of jsFiles) {
 
 let problems = 0;
 // Ids that only exist once a dialog's body has been rendered (analytics builds its panels in JS).
-const DYNAMIC = new Set(["anSearch", "anChartSel", "anSortSel", "anBack", "anForget", "anForget2", "anPick"]);
+const DYNAMIC = new Set([
+  "anSearch", "anChartSel", "anSortSel", "anBack", "anForget", "anForget2", "anPick",
+  // dev-mode "add a task to this run" form on a run page (rendered only with ?dev=1)
+  "addToRunTask", "addToRunActual", "addToRunEst",
+  // the set view's back button, rendered with the header when the dialog is embedded
+  "setViewBack",
+]);
 for (const [id, files] of used) {
   if (!htmlIds.has(id) && !DYNAMIC.has(id)) {
     console.log(`MISSING ELEMENT  #${id}  (used by ${[...files].join(", ")})`);
@@ -43,7 +49,7 @@ for (const [id, files] of used) {
 // report unused ids. A control that nothing references is a dead button: this check is what
 // would have caught the Analytics button whose only wiring was an export nobody called.
 // Headings and other static labels are addressed only by CSS/ARIA; the buttons are the point.
-const STATIC = new Set(["anTitle"]);
+const STATIC = new Set(["anTitle", "devBlock"]);
 const unused = [...htmlIds].filter((id) => !used.has(id) && !STATIC.has(id));
 if (unused.length) {
   console.log(`UNWIRED html ids: ${unused.join(", ")}  (nothing in js/ references them)`);

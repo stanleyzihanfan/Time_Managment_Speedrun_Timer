@@ -26,6 +26,7 @@ try {
 <link rel="stylesheet" href="css/dialogs.css">
 <link rel="stylesheet" href="css/features.css">
 <link rel="stylesheet" href="css/analytics.css">
+<link rel="stylesheet" href="css/sets.css">
 <link rel="stylesheet" href="css/responsive.css">
 </head>
 <body>
@@ -130,25 +131,49 @@ try {
     <label class="check"><input id="taskActive" type="checkbox" checked> Count towards the plan</label>
     <label class="check"><input id="taskLog" type="checkbox" checked> Log this task to history / analytics</label>
 
-    <div class="tagEditor">
-      <span class="label">Tags</span>
-      <div id="tagList" class="tags"></div>
-      <div id="tagSwatches" class="swatches" role="group" aria-label="Tag color"></div>
-      <div class="tagAddRow">
-        <input id="tagName" placeholder="Tag name (optional)" aria-label="Tag name (optional)" autocomplete="off">
-        <button type="button" id="tagAdd">Add tag</button>
-      </div>
-      <div id="tagSuggestBox" hidden>
-        <span class="label">Existing tags (click to add)</span>
-        <div id="tagSuggest" class="tags"></div>
-      </div>
-    </div>
+    <!-- Filled by features/tags.js from tagEditorParts(), the same widget the library dialogs use. -->
+    <div class="tagEditor"></div>
 
     <div class="row">
       <button type="button" id="taskCancel">Cancel</button>
       <button type="submit" class="primary">Save</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="setDlg">
+  <form id="setForm">
+    <h2 id="setDlgTitle">Saved set</h2>
+    <label>Name <input id="setName" required maxlength="80" autocomplete="off"></label>
+    <p id="setHint" class="muted small"></p>
+    <div id="setTagEditor" class="tagEditor"></div>
+    <div class="row">
+      <button type="button" id="setCancel">Cancel</button>
+      <button type="submit" class="primary">Save set</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="sendDlg" class="wide">
+  <div class="dlgBody">
+    <div class="dlgHead">
+      <h2 id="sendTitle">Add task to a saved set</h2>
+      <button type="button" id="sendClose">Close</button>
+    </div>
+    <div id="sendBody" class="sendBody"></div>
+  </div>
+</dialog>
+
+<!-- A saved set's folder contents. Lives outside #libraryDlg so it can be opened on its own
+     (from a task row) and re-parented into the library dialog when both are open. -->
+<dialog id="setViewDlg" class="wide setViewDlg">
+  <div class="dlgBody">
+    <div class="dlgHead setViewHead">
+      <h2 id="setViewTitle">Set</h2>
+      <button type="button" id="setViewClose">Close</button>
+    </div>
+    <div id="setViewBody" class="setViewBody"></div>
+  </div>
 </dialog>
 
 <dialog id="estDlg">
@@ -179,6 +204,20 @@ try {
   </div>
 </dialog>
 
+<dialog id="pickDlg" class="wide pickDlg">
+  <div class="dlgBody">
+    <p id="pickMsg" class="askMsg"></p>
+    <ul id="pickList" class="pickList" role="group"></ul>
+    <div id="pickExtra" class="pickExtra"></div>
+    <p id="pickHint" class="notice error" role="alert" hidden></p>
+    <div class="row">
+      <span id="pickCount" class="muted small"></span>
+      <button type="button" id="pickCancel">Cancel</button>
+      <button type="button" id="pickOk" class="primary">OK</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="textDlg">
   <form id="textForm">
     <h2 id="textMsg"></h2>
@@ -196,14 +235,17 @@ try {
       <h2>Library <span id="libCount" class="muted small"></span></h2>
       <button type="button" id="libraryClose">Close</button>
     </div>
-    <p class="muted small">Saved sets are blueprints: names, estimates and tags. Loading merges into tasks you already have, so time you already tracked is never lost.</p>
+    <div class="libTop">
+    <p class="muted small">Saved sets are folders of tasks: open one to see and edit each task inside. A task lives in one set at a time and can be moved, added or exchanged. Loading merges into tasks you already have, so time you already tracked is never lost.</p>
     <div class="row wrap">
       <button id="libSaveCurrent" class="primary">Save current set</button>
+      <button id="libNewSet">New set</button>
       <button id="libExport">Export library</button>
       <button id="libImport">Import</button>
     </div>
     <input id="libFile" type="file" accept="application/json,.json" hidden>
     <input id="libSearch" type="search" placeholder="Search saved sets and their tasks" aria-label="Search saved sets" autocomplete="off">
+    </div>
     <ul id="libList" class="libList"></ul>
   </div>
 </dialog>
@@ -244,16 +286,15 @@ try {
     </div>
 
     <div class="anTabs" role="tablist" aria-label="Analytics sections">
-      <button type="button" class="anTab on" data-tab="tasks" role="tab" aria-selected="true">Overview</button>
-      <button type="button" class="anTab" data-tab="trend" role="tab" aria-selected="false">Trend</button>
+      <button type="button" class="anTab on" data-tab="tasks" role="tab" aria-selected="true">Tasks</button>
+      <button type="button" class="anTab" data-tab="trend" role="tab" aria-selected="false">Runs</button>
       <button type="button" class="anTab" data-tab="tags" role="tab" aria-selected="false">Tags</button>
-      <button type="button" class="anTab" data-tab="runs" role="tab" aria-selected="false">Runs</button>
     </div>
     <div id="anBody" aria-live="polite"></div>
 
     <details class="anExport">
       <summary><span class="label">Export &amp; data</span><span id="anExportSummary" class="muted small"></span></summary>
-      <p class="muted small">Exports follow the timeframe above. When a task is open, only that task is included.</p>
+      <p class="muted small">Exports follow the timeframe above. When a task or run page is open, only that one is included.</p>
       <div class="row wrap">
         <select id="anFormat" aria-label="Export format"></select>
         <select id="anScope" aria-label="What to export"></select>
@@ -276,13 +317,14 @@ try {
       <dt>Timeframe</dt><dd>A run counts towards a timeframe when it <em>ends</em> inside it. The run in progress counts as "now".</dd>
       <dt>vs previous</dt><dd>Compares the window with the stretch just before it, of the same length.</dd>
       <dt>Avg vs estimate</dt><dd>The typical gap between what a task took and what you estimated, on average.</dd>
-      <dt>Accuracy</dt><dd>How far actual times stray from estimates on average. 0% is a perfect estimate.</dd>
       <dt>Off-Track</dt><dd>Time that ran with no task selected. It is shown next to tracked time, never added silently.</dd>
-      <dt>Trend</dt><dd>Tracked time per day. The bars under it are the same days; tap one for its numbers.</dd>
+      <dt>Tasks page</dt><dd>One number set per task, then a page of its own: every point ever recorded for it, across every run it appeared in. Runs without the task are not part of that series.</dd>
+      <dt>Runs page</dt><dd>One card per run: what that stretch of tracking was made of. The stack bar's segments open the task page they belong to.</dd>
+      <dt>Deleting</dt><dd>A run can be deleted whole. A single point can be deleted from either page; the time it held becomes Off-Track, so a run's total never silently shrinks.</dd>
+      <dt>Renaming</dt><dd>Renaming keeps earlier points in the same series without rewriting them - a point still says what the task was called on that day.</dd>
       <dt>Tags</dt><dd>Time split by tag. A task with two tags splits its time evenly between them; time with no tag is "Untagged".</dd>
-      <dt>Per-run history</dt><dd>Each point is one task timed once. The dashed line is the estimate.</dd>
     </dl>
-    <p class="muted small">History is recorded on every reset, library load, delete or Task &gt; save. Tasks marked "No history" never appear here. Keyboard: <kbd>1</kbd>–<kbd>4</kbd> switch sections, <kbd>/</kbd> searches tasks, <kbd>Esc</kbd> closes.</p>
+    <p class="muted small">History is recorded on every reset, library load, import or delete. Tasks marked "No history" never appear here. Keyboard: <kbd>1</kbd>–<kbd>3</kbd> switch sections, <kbd>/</kbd> searches tasks, <kbd>Esc</kbd> steps back.</p>
     <div class="row"><button type="button" id="anHelpOk" class="primary">Got it</button></div>
   </div>
 </dialog>
@@ -363,11 +405,14 @@ try {
       <button id="signOutBtn">Sign out</button>
     </div>
 
-    <h3>Developer</h3>
-    <label class="check"><input id="devModeChk" type="checkbox"> Editable values (dev mode)</label>
-    <p id="devHint" class="muted small"></p>
-    <div id="devJsonRow" class="row wrap" hidden>
-      <button id="devJsonBtn" type="button">Open raw data editor</button>
+    <!-- Dev only: main.js/settings.js reveal this block when the page was opened with ?dev=1. -->
+    <div id="devBlock" hidden>
+      <h3>Developer</h3>
+      <label class="check"><input id="devModeChk" type="checkbox"> Editable values (dev mode)</label>
+      <p id="devHint" class="muted small"></p>
+      <div id="devJsonRow" class="row wrap" hidden>
+        <button id="devJsonBtn" type="button">Open raw data editor</button>
+      </div>
     </div>
 
     <div class="row"><button id="settingsClose" class="primary">Close</button></div>

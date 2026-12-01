@@ -1,6 +1,6 @@
 // Per-device preferences: theme, list sort, dev mode, sync switch, history cap.
 // Readable from core modules (runs.js needs historyCap), so it must not import app state.
-import { PREF_KEY, DEFAULT_HISTORY_CAP } from "../core/constants.js";
+import { PREF_KEY, DEFAULT_HISTORY_CAP, DEV_PARAM } from "../core/constants.js";
 import { docs } from "../core/dom.js";
 
 const DEFAULTS = {
@@ -42,10 +42,13 @@ export function applyPrefs() {
   if (meta) meta.content = theme === "light" ? "#f3f5f9" : "#1c2331";
 }
 
-/* Dev mode: stored per device, but only honoured while the page was opened with ?dev=1
-   (or unlocked by a long-press on the version line). Never synced. */
+/*
+ * Dev mode exists only while the page was opened with ?dev=1 (see DEV_PARAM). It is never
+ * remembered across visits: a saved flag from an old session cannot re-arm it, so a normal
+ * visit shows no dev affordance at all.
+ */
 let devUnlocked = false;
-export const devMode = () => prefs.devMode && devUnlocked;
+export const devMode = () => devUnlocked;
 export function unlockDev(force) {
   devUnlocked = force !== undefined ? !!force : true;
   if (force) { prefs.devMode = true; savePrefs(); }
@@ -55,8 +58,10 @@ export function devUnlockedNow() { return devUnlocked; }
 export function initPrefs() {
   try {
     const q = new URLSearchParams(location.search);
-    if (q.has("dev")) unlockDev(true);
-    else devUnlocked = false; // ?dev=1 required each visit; the stored flag can't re-arm by itself
+    if (q.has(DEV_PARAM)) unlockDev(true);
+    else { devUnlocked = false; prefs.devMode = false; }
   } catch {}
+  // Reflect the flag on <html> so CSS can hide dev-only affordances as a second line of defence.
+  document.documentElement.dataset.dev = devUnlocked ? "on" : "off";
   darkQuery.addEventListener("change", () => { if (prefs.theme === "system") applyPrefs(); });
 }
