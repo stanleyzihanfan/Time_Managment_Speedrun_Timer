@@ -11,11 +11,13 @@
 import { $ } from "../core/dom.js";
 import { state, mutate } from "../core/state.js";
 import { view, refresh } from "../core/view.js";
+import { LIVE_ID } from "../core/runs.js";
 import { EXPORT_FORMATS, EXPORT_SCOPES } from "../core/constants.js";
 import {
   allRuns, deleteRun, clearRuns, onRunsChange, deleteSplit, restoreSplit, addSplit,
   findRun, blueprintFor, store as runStore, createRun, knownReasons, deleteEveryPointFor,
   moveSplit, mergeTaskPoints, splitPointToTask, snapshotHistory, restoreHistory, updateSplit,
+  pointsOfRun,
 } from "../core/runs.js";
 import { onAliasesChange, groupKey, setAlias } from "../core/aliases.js";
 import { nameKey, nameTaken, freeName } from "../core/names.js";
@@ -301,11 +303,17 @@ function taskPoints(M, key) {
   const out = [];
   for (const r of M.all) {
     for (const s of r.splits) {
-      if (keyOf(s.name) === key) out.push({ run: r, split: s });
+      if (keyOf(s.name) === key) out.push({ run: r, split: s, at: pointAt(r, s) });
     }
   }
-  return out.sort((a, b) => (b.run.endedAt || 0) - (a.run.endedAt || 0));
+  return out.sort((a, b) => b.at - a.at);
 }
+
+/* When a point was recorded: a point saved on its own carries its own time, a run's split the
+   moment its run closed. */
+export const pointAt = (r, s) => (r && r.kind === "point" && s.at) || (r && r.endedAt) || s.at || 0;
+/* A point saved on its own (Reset time with "keep this time") is not part of a run. */
+export const isLoosePoint = (r) => !!r && r.kind === "point";
 
 function formerNamesNote(e) {
   if (!e.formerNames || !e.formerNames.length) return "";
@@ -316,16 +324,22 @@ function formerNamesNote(e) {
 function pointRow(run, s, editable) {
   const over = s.est > 0 && s.elapsed > s.est;
   const live = isLive(run);
-  return `<li class="ptRow${live ? " live" : ""}" data-run="${esc(run.id)}" data-split="${esc(s.id)}">
-    <span class="ptWhen">${dayTime(run.endedAt)}</span>
-    <span class="ptName muted small">${esc(reasonLabel(run.reason))}</span>
+  // A point saved on its own is dated by itself; a run's split by the moment the run closed.
+  const at = pointAt(run, s);
+  // The run column: the run this point belongs to (or came from), or that it is not part of one.
+  const where = live
+    ? `<span class="ptName muted small">in progress</span>`
+    : `<span class="ptName muted small">${isLoosePoint(run) ? "saved on its own" : esc(reasonLabel(run.reason))}</span>`;
+  return `<li class="ptRow${live ? " live" : ""}${isLoosePoint(run) ? " loosePoint" : ""}" data-run="${esc(run.id)}" data-split="${esc(s.id)}">
+    <span class="ptWhen">${dayTime(at)}</span>
+    ${where}
     <span class="ptNum num"${editable ? ` data-bind="split.est" data-run="${esc(run.id)}" data-split="${esc(s.id)}"` : ""}>${s.est ? fmtLong(s.est) : "—"}</span>
     <span class="ptNum num"${editable ? ` data-bind="split.elapsed" data-run="${esc(run.id)}" data-split="${esc(s.id)}"` : ""}>${fmtLong(s.elapsed)}</span>
     <span class="ptDelta ${s.est ? (over ? "behind" : "ahead") : "muted"}">${s.est ? fmtSigned(s.elapsed - s.est) : "—"}</span>
     <span class="ptDone ${s.done ? "ahead" : "muted"}">${s.done ? "finished" : "open"}</span>
     <span class="ptActs">${editable ? `<button type="button" class="ptMove" data-move-split="${esc(s.id)}" data-run="${esc(run.id)}" title="Move this point to another task, or split it into a new one" aria-label="Move this point">⇄</button>` : ""}${
       editable ? `<button type="button" class="ptDel" data-del-split="${esc(s.id)}" data-run="${esc(run.id)}" title="Delete this point" aria-label="Delete this point">✕</button>` : ""}` +
-      `<button type="button" class="ptOpen" data-open-run="${esc(run.id)}" title="Open the run this point belongs to">${live ? "live" : "run →"}</button></span>
+      `<button type="button" class="ptOpen" data-open-run="${esc(run.id)}" title="${isLoosePoint(run) ? "Open the point's own record" : "Open the run this point belongs to"}">${live ? "live" : isLoosePoint(run) ? "point →" : "run →"}</button></span>
   </li>`;
 }
 
@@ -334,7 +348,11 @@ function pointsTableHTML(M, e) {
   if (!pts.length) return `<div class="anEmpty"><p>No recorded points in this timeframe.</p></div>`;
   const editable = DEV();
   return `<div class="ptHead">
-      <h4>Recorded points <span class="muted small">${pl(pts.length, "point")} in ${pl(new Set(pts.map((p) => p.run.id)).size, "run")}</span></h4>
+      <h4>Recorded points <span class="muted small">${pl(pts.length, "point")}${(() => {
+        const runs = new Set(pts.filter((p) => !isLoosePoint(p.run) && !p.run.live).map((p) => p.run.id)).size;
+        const loose = pts.filter((p) => isLoosePoint(p.run)).length;
+        return ` in ${pl(runs, "run")}${loose ? ` · ${loose} saved on its own` : ""}`;
+      })()}</span></h4>
       ${editable ? `<button type="button" class="anMini" data-act="addPoint">+ Add a point</button>` : ""}
     </div>
     <ul class="ptList">
@@ -623,9 +641,13 @@ function hourBarsHTML(M) {
 
 /* The runs themselves: one card each, newest first. */
 function runListHTML(M) {
-  const list = M.cur.runs.slice().sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
-  if (!list.length) return emptyState(M);
-  return `<ul class="runList runListNew">` + list.map((r) => {
+  // Points saved on their own are not runs (they belong to whatever run they came from, if any),
+  // so they get a short list of their own below the runs instead of a card that reads like one.
+  const all = M.cur.runs.slice().sort((a, b) => (pointAt(b, b.splits[0]) || 0) - (pointAt(a, a.splits[0]) || 0));
+  const list = all.filter((r) => !isLoosePoint(r));
+  const loose = all.filter((r) => isLoosePoint(r));
+  if (!list.length && !loose.length) return emptyState(M);
+  return loosePointsHTML(loose) + (list.length ? `<ul class="runList runListNew">` + list.map((r) => {
     const timed = splitTimed(r);
     const top = r.splits.slice().sort((a, b) => b.elapsed - a.elapsed).slice(0, 4);
     return `<li class="${isLive(r) ? "live" : ""}">
@@ -638,7 +660,28 @@ function runListHTML(M) {
       ${segmentBar(r, { link: true })}
       <div class="muted small">${top.map((s) => `${esc(s.name)} ${fmtLong(s.elapsed)}`).join(" · ")}${r.splits.length > 4 ? ` · +${r.splits.length - 4} more` : ""}${r.offTrack ? ` · Off-Track ${fmtLong(r.offTrack)}` : ""}</div>
     </li>`;
-  }).join("") + `</ul>`;
+  }).join("") + `</ul>` : "");
+}
+
+/* Points kept on their own ("Reset time" -> Keep this time): one line each, newest first. */
+function loosePointsHTML(points) {
+  if (!points.length) return "";
+  const rows = points.map((r) => {
+    const s = r.splits[0];
+    if (!s) return "";
+    const over = s.est > 0 && s.elapsed > s.est;
+    return `<li class="looseRow" data-run="${esc(r.id)}">
+      <span class="ptWhen">${dayTime(pointAt(r, s))}</span>
+      <button type="button" class="lpName" data-open-task="${esc(keyOf(s.name))}" title="Open this task's page">${esc(s.name)}</button>
+      <span class="ptNum num">${fmtLong(s.elapsed)}</span>
+      <span class="ptDelta ${s.est ? (over ? "behind" : "ahead") : "muted"}">${s.est ? fmtSigned(s.elapsed - s.est) : "—"}</span>
+      <span class="muted small">saved on its own</span>
+    </li>`;
+  }).join("");
+  return `<div class="loosePoints">
+    <h4>Points saved on their own <span class="muted small">${pl(points.length, "point")} kept with "Reset time", outside the runs above</span></h4>
+    <ul class="looseList">${rows}</ul>
+  </div>`;
 }
 
 /* Stacked bar of a run's splits. In a list every segment links to that task's page. */
@@ -655,7 +698,8 @@ function segmentBar(r, { link = false } = {}) {
 
 /* ---------- run page ---------- */
 function runPageHTML(M) {
-  const run = M.all.find((r) => r.id === M.v.runId);
+  // The run in progress is only ever in the live list; a stored record is looked up in the store.
+  const run = M.v.runId === LIVE_ID ? M.all.find((r) => r.id === LIVE_ID) : findRun(M.v.runId);
   if (!run) {
     return `<div class="anEmpty"><p>That run is no longer in your history.</p>
       <button type="button" class="anMini" data-act="backToRuns">← All runs</button></div>`;
@@ -666,12 +710,23 @@ function runPageHTML(M) {
   const rows = run.splits.slice().sort((a, b) => b.elapsed - a.elapsed);
   const max = Math.max(1, ...rows.map((s) => Math.max(s.elapsed, s.est)));
 
-  const head = `<section class="detail runDetail" data-run="${esc(run.id)}">
+  /*
+   * A point saved on its own ("Reset time" -> Keep this time) has no run to describe. Its page is
+   * the record itself - when it happened, what it holds - plus the run it came from, if that run
+   * was ever recorded.
+   */
+  const loose = isLoosePoint(run);
+  const looseTitle = loose ? dayTime(pointAt(run, run.splits[0])) : dayTime(run.endedAt);
+  const looseRun = loose ? findRun(run.runId || "") : null;
+  const looseSub = loose
+    ? `Saved on its own${looseRun ? ` from the run of ${dayTime(looseRun.endedAt)}` : ""} · ${fmtLong(run.splits[0] ? run.splits[0].elapsed : 0)} · kept with "Reset time"`
+    : `${esc(reasonLabel(run.reason))}${run.startedAt && run.endedAt ? ` · ${timeFull(run.startedAt)} → ${timeFull(run.endedAt)}` : ""} · ${pl(rows.length, "task")} · ${fmtLong(timed)} tracked`;
+  const head = `<section class="detail runDetail${loose ? " loosePointDetail" : ""}" data-run="${esc(run.id)}">
     <div class="detailHead">
       <div>
-        <button type="button" class="anMini" data-act="backToRuns">← All runs</button>
-        <h3 class="detailTitle"${editable ? ' data-bind="run.endedAt"' : ""}>${dayTime(run.endedAt)}</h3>
-        <p class="muted small">${esc(reasonLabel(run.reason))}${run.startedAt && run.endedAt ? ` · ${timeFull(run.startedAt)} → ${timeFull(run.endedAt)}` : ""} · ${pl(rows.length, "task")} · ${fmtLong(timed)} tracked</p>
+        <button type="button" class="anMini" data-act="backToRuns">← ${loose ? "All points" : "All runs"}</button>
+        <h3 class="detailTitle">${loose ? looseTitle : `<span${editable ? ' data-bind="run.endedAt"' : ""}>${looseTitle}</span>`}</h3>
+        <p class="muted small">${looseSub}</p>
       </div>
       <div class="detailActions">
         ${DEV() ? `<button type="button" class="anMini" data-act="newRun">+ New run</button>` : ""}
@@ -703,11 +758,47 @@ function runPageHTML(M) {
     </li>`;
   }).join("");
 
-  return head + `<div class="ptHead"><h4>Tasks in this run <span class="muted small">${pl(rows.length, "task")}</span></h4>
-      ${editable ? `<span class="muted small">Click a value to edit it. Click the date above to change when this run happened.</span>` : ""}
+  return head + `<div class="ptHead"><h4>${loose ? "The saved point" : "Tasks in this run"} <span class="muted small">${pl(rows.length, "task")}</span></h4>
+      ${editable ? `<span class="muted small">Click a value to edit it.${loose ? "" : " Click the date above to change when this run happened."}</span>` : ""}
     </div>
     <ul class="rpList ptList">${taskRows || `<li class="muted small ptRowEmpty">No timed tasks in this run${run.offTrack ? " - it was all Off-Track" : ""}.</li>`}</ul>
+    ${pointsOfRunHTML(run)}
     ${editable ? addToRunHTML(run) : ""}`;
+}
+
+/* Points kept before their run was recorded cannot have known its id (see runs.js: LIVE_ID). The
+   run page recognises those by the run's own window, so the link still points the right way. */
+function pointsSavedDuring(run) {
+  const known = pointsOfRun(run.id);
+  if (!run || run.live || !run.endedAt) return known;
+  const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+  const extra = runStore.runs.filter((p) => p.kind === "point" && p.runId === LIVE_ID
+    && new Date(p.endedAt).toDateString() === new Date(run.endedAt).toDateString()
+    && p.endedAt <= run.endedAt && p.endedAt >= (run.startedAt || 0));
+  return [...known, ...extra];
+}
+
+/*
+ * A run's page also says which points were saved out of it on their own ("Reset time" -> Keep this
+ * time). They are never folded into the run's numbers: the run is the record of the whole stretch,
+ * these are copies of single tasks kept at the moment you reset them.
+ */
+function pointsOfRunHTML(run) {
+  const pts = pointsSavedDuring(run);
+  if (!pts.length) return "";
+  return `<div class="ptHead ptSaved"><h4>Points saved from this run <span class="muted small">${pl(pts.length, "point")}</span></h4>
+      <span class="muted small">Kept with "Reset time" - not counted twice in the run above.</span>
+    </div>
+    <ul class="looseList">${pts.map((p) => {
+      const s = p.splits[0];
+      if (!s) return "";
+      return `<li class="looseRow" data-run="${esc(p.id)}">
+        <span class="ptWhen">${dayTime(pointAt(p, s))}</span>
+        <button type="button" class="lpName" data-open-task="${esc(keyOf(s.name))}" title="Open this task's page">${esc(s.name)}</button>
+        <span class="ptNum num">${fmtLong(s.elapsed)}</span>
+        <button type="button" class="ptOpen" data-open-run="${esc(p.id)}" title="Open this saved point">point →</button>
+      </li>`;
+    }).join("")}</ul>`;
 }
 
 /* Dev only: put a task into an existing run. */
@@ -809,9 +900,12 @@ export function renderAnalytics() {
   $("#anCompareChk").disabled = !M.A.previous;
   $("#anRangeLabel").textContent = M.A.label;
   const liveTxt = M.cur.hasLive ? " · includes the run in progress" : "";
+  // Points saved on their own are not runs (see core/stats.js runWeight): they get their own note.
+  const looseN = M.cur.runs.filter((r) => r.kind === "point").length;
+  const looseTxt = looseN ? ` · ${looseN} point${looseN === 1 ? "" : "s"} saved on their own` : "";
   $("#anStatLine").textContent = M.A.previous
-    ? `${pl(M.cur.runs.length, "run")} · compared with the ${M.v.compare ? "" : "(hidden) "}previous stretch${liveTxt}`
-    : `${pl(M.cur.runs.length, "run")}${liveTxt}`;
+    ? `${pl(M.cur.kpis.runs.count, "run")}${looseTxt} · compared with the ${M.v.compare ? "" : "(hidden) "}previous stretch${liveTxt}`
+    : `${pl(M.cur.kpis.runs.count, "run")}${looseTxt}${liveTxt}`;
 
   // Tag filter: every tag carried by the history in the open window (not just the live tasks -
   // a library reload can leave tags in history that no current task has any more).
@@ -1028,18 +1122,22 @@ async function deletePoint(runId, splitId) {
   const s = run.splits.find((x) => x.id === splitId);
   if (!s) return;
   const onlyOne = run.splits.length === 1;
-  const msg = onlyOne
-    ? `Delete this point of "${s.name}" (${fmtLong(s.elapsed)})? It is the only task left in that run, so the run goes with it.`
-    : `Delete this point of "${s.name}" (${fmtLong(s.elapsed)})? Its time is removed from the run's total.`;
+  const msg = isLoosePoint(run)
+    ? `Delete this saved point of "${s.name}" (${fmtLong(s.elapsed)})? No run is affected.`
+    : onlyOne
+      ? `Delete this point of "${s.name}" (${fmtLong(s.elapsed)})? It is the only task left in that run, so the run goes with it.`
+      : `Delete this point of "${s.name}" (${fmtLong(s.elapsed)})? Its time is removed from the run's total.`;
   if (!(await ask(msg, "Delete point"))) return;
   const gone = deleteSplit(runId, splitId);
   if (!gone) return;
   if (view.anRunId === runId && gone.runRemoved) view.anRunId = null;
   renderAnalytics();
   toast(
-    gone.runRemoved
-      ? `Deleted "${s.name}" (${fmtLong(s.elapsed)}). That run was empty, so it was removed too.`
-      : `Deleted "${s.name}" (${fmtLong(s.elapsed)}); the run is now ${fmtLong(gone.totalBefore - s.elapsed)}.`,
+    isLoosePoint(run)
+      ? `Deleted the saved point of "${s.name}" (${fmtLong(s.elapsed)}).`
+      : gone.runRemoved
+        ? `Deleted "${s.name}" (${fmtLong(s.elapsed)}). That run was empty, so it was removed too.`
+        : `Deleted "${s.name}" (${fmtLong(s.elapsed)}); the run is now ${fmtLong(gone.totalBefore - s.elapsed)}.`,
     {
       type: "success",
       action: {

@@ -205,6 +205,23 @@ try {
   </div>
 </dialog>
 
+<!-- "Reset time" -> Keep this time: what the point being kept should carry (tags, run link). -->
+<dialog id="pointDlg">
+  <form id="pointForm">
+    <h2>Keep this time as a data point</h2>
+    <p id="pointNote" class="muted small"></p>
+    <p class="muted small">The point joins your recorded history on its own, dated now. It is not counted twice in its run: the run keeps the whole stretch, this keeps the one task.</p>
+    <div id="pointTags" class="tagEditor"></div>
+    <label>Remember it as part of
+      <select id="pointRun"></select>
+    </label>
+    <div class="row">
+      <button type="button" id="pointCancel">Cancel</button>
+      <button type="submit" class="primary">Keep the time</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="pickDlg" class="wide pickDlg">
   <div class="dlgBody">
     <p id="pickMsg" class="askMsg"></p>
@@ -320,6 +337,7 @@ try {
       <dt>Avg vs estimate</dt><dd>The typical gap between what a task took and what you estimated, on average.</dd>
       <dt>Off-Track</dt><dd>Time that ran with no task selected. It is shown next to tracked time, never added silently.</dd>
       <dt>Tasks page</dt><dd>One number set per task, then a page of its own: every point ever recorded for it, across every run it appeared in. Runs without the task are not part of that series.</dd>
+      <dt>Saved points</dt><dd><b>Reset time</b> can keep a single task's time as a point of its own, even when no run was ever recorded. A saved point is dated when you kept it, and it is never added to its run's total, so nothing is counted twice. Runs lists them under the runs.</dd>
       <dt>Runs page</dt><dd>One card per run: what that stretch of tracking was made of. The stack bar's segments open the task page they belong to.</dd>
       <dt>Deleting</dt><dd>A run can be deleted whole. A single point can be deleted from either page; the time it held becomes Off-Track, so a run's total never silently shrinks.</dd>
       <dt>Renaming</dt><dd>Renaming keeps earlier points in the same series without rewriting them - a point still says what the task was called on that day.</dd>

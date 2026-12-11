@@ -421,3 +421,21 @@ html[data-dev="on"] .ptRow [data-bind]:focus-visible { outline: 2px solid var(--
   .rpRow .rpName { flex: 1 1 100%; }
   .rpRow .rpTrack { flex: 1 1 100%; }
 }
+
+/* Points kept on their own ("Reset time" -> Keep this time): one line each, never styled as a run. */
+.loosePoints { margin: 14px 0 4px; }
+.loosePoints h4 { margin: 0 0 6px; font-size: 14px; }
+.looseList { list-style: none; margin: 0 0 10px; padding: 0; }
+.looseRow {
+  display: grid; grid-template-columns: minmax(96px, auto) 1fr auto auto auto; align-items: center; gap: 10px;
+  padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel);
+}
+.looseRow + .looseRow { margin-top: 6px; }
+.lpName { text-align: left; padding: 2px 4px; min-height: 28px; background: none; border-color: transparent; font-weight: 600; }
+.lpName:hover { background: var(--panel-hi); }
+.ptRow.loosePoint .ptOpen { color: var(--gold); }
+.ptHead.ptSaved { margin-top: 16px; }
+@media (max-width: 520px) {
+  .looseRow { grid-template-columns: auto 1fr auto; grid-auto-rows: min-content; }
+  .looseRow .ptDelta, .looseRow .muted.small { display: none; }
+}

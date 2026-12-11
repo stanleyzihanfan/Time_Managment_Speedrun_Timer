@@ -44,6 +44,10 @@ export function tasksToSave() {
 /* Every tag known to the app: tasks and sets (for the "existing tags" suggestions). */
 const tagPool = () => tagsInUse(state.tasks, entries());
 
+/* The library as it stands right now, for callers outside this module that need to look a task
+   up by name without importing the store themselves. */
+export const libEntries = () => entries();
+
 /*
  * "Save current set" from the toolbar/library dialog. Returns the new entry or null.
  * `tasks` saves exactly those rows instead of "the selection, or everything shown" - the delete

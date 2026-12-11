@@ -122,16 +122,34 @@ export function runsInRange(runs, [from, to], nowMs = Date.now()) {
    so an older spelling keeps pooling into the task the user renamed it to. */
 export const splitKey = (s) => groupKey(s.name);
 
-/* Project runs down to the splits that pass `keep`, keeping only what stats need. */
+/* When a stored entry happened: a point saved on its own carries its own time, a run the moment
+   it closed, the run in progress "now". */
+export const entryAt = (r, s, nowMs = Date.now()) =>
+  (r.kind === "point" && ((s && s.at) || r.endedAt)) || r.endedAt || nowMs;
+
+/* Project entries down to the splits that pass `keep`, keeping only what stats need. A point
+   saved on its own keeps its "point" kind, so pages that list runs can leave it out. */
 function project(runs, keep) {
   const out = [];
   for (const r of runs) {
     const splits = r.splits.filter(keep);
     if (!splits.length) continue;
-    out.push({ id: r.id, endedAt: r.endedAt, startedAt: r.startedAt, reason: r.reason, live: !!r.live, offTrack: r.offTrack || 0, total: r.total, splits });
+    // Points saved on their own are dated one by one (see taskStats): each gets its actual time,
+    // so a week of single points is not drawn as one spike on the day of the last save.
+    const stamp = (s) => (r.kind === "point" && s.at) || r.endedAt;
+    out.push({
+      id: r.id, kind: r.kind, endedAt: r.endedAt, startedAt: r.startedAt, reason: r.reason,
+      live: !!r.live, offTrack: r.offTrack || 0, total: r.total,
+      splits: r.kind === "point" ? splits.map((s) => ({ ...s, _at: stamp(s) })) : splits,
+    });
   }
   return out;
 }
+
+/* One entry's place on a time chart. */
+const splitAt = (r, s, nowMs) => s._at || r.endedAt || nowMs;
+/* The number of "runs" in an entry: a saved point is not a run, it is one point. */
+const runWeight = (r) => (r.kind === "point" ? 0 : 1);
 
 /* ---------- comparisons (KPI nudges) ---------- */
 export function mean(vals) { return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0; }
@@ -168,7 +186,10 @@ export function spanDays(from, to, nowMs = Date.now()) {
 /* How many distinct days inside the window had any tracked hand at all. */
 export function activeDays(runs, nowMs = Date.now()) {
   const days = new Set();
-  for (const r of runs) days.add(dayBars(r.endedAt || nowMs));
+  for (const r of runs) {
+    if (r.kind === "point") for (const s of r.splits) days.add(dayBars(splitAt(r, s, nowMs)));
+    else days.add(dayBars(r.endedAt || nowMs));
+  }
   return days.size;
 }
 
@@ -231,7 +252,7 @@ export function windowStats(all, [from, to], opts, nowMs) {
   const kpis = {
     time: { total: timed, offTrack: off },
     tasks: { count: taskRows.length },
-    runs: { count: kept.filter((r) => !r.live).length },
+    runs: { count: kept.filter((r) => !r.live).reduce((n, r) => n + runWeight(r), 0) },
     finished: { done: splits.filter((s) => s.done).length, of: splits.length },
     accuracy: acc,
     active: days,
@@ -259,6 +280,8 @@ function taskStats(runs, nowMs) {
   for (const r of runs) {
     for (const s of r.splits) {
       const key = splitKey(s);
+      // A point saved on its own is dated by itself; a run's split by the run it closed in.
+      const at = (r.kind === "point" && s.at) || r.endedAt || nowMs;
       let e = map.get(key);
       if (!e) {
         e = { key, name: s.name, runs: [], tags: s.tags || [], done: 0, est: s.est, lastAt: 0, spellings: new Set() };
@@ -268,7 +291,6 @@ function taskStats(runs, nowMs) {
       e.spellings.add(s.name);
       if (s.tags && s.tags.length) e.tags = s.tags;
       e.est = s.est;
-      const at = r.endedAt || nowMs;
       if (at >= e.lastAt) { e.lastAt = at; e.lastEst = s.est; }
       e.runs.push({ at, value: s.elapsed, est: s.est, done: !!s.done, runId: r.id, splitId: s.id, live: !!r.live, tags: s.tags || [] });
       if (s.done) e.done++;
@@ -342,15 +364,20 @@ export function trendBuckets(runs, [from, to], nowMs = Date.now()) {
   const byDay = new Map();
   let lo = Infinity, hi = -Infinity;
   for (const r of runs) {
-    const at = r.endedAt || nowMs;
-    lo = Math.min(lo, at); hi = Math.max(hi, at);
-    const k = dayBars(at);
-    const b = byDay.get(k) || { bars: k, start: k * DAY, end: (k + 1) * DAY, splits: 0, tasks: 0, offTrack: 0, finished: 0 };
-    b.tasks += r.splits.length;
-    b.splits += r.splits.reduce((a, s) => a + s.elapsed, 0);
-    b.offTrack += r.offTrack || 0;
-    b.finished += r.splits.filter((s) => s.done).length;
-    byDay.set(k, b);
+    // A point saved on its own lands on the day it was saved, whatever day its run ended.
+    const per = r.kind === "point"
+      ? r.splits.map((s) => ({ at: splitAt(r, s, nowMs), list: [s], off: 0 }))
+      : [{ at: r.endedAt || nowMs, list: r.splits, off: r.offTrack || 0 }];
+    for (const { at, list, off } of per) {
+      lo = Math.min(lo, at); hi = Math.max(hi, at);
+      const k = dayBars(at);
+      const b = byDay.get(k) || { bars: k, start: k * DAY, end: (k + 1) * DAY, splits: 0, tasks: 0, offTrack: 0, finished: 0 };
+      b.tasks += list.length;
+      b.splits += list.reduce((a, s) => a + s.elapsed, 0);
+      b.offTrack += off;
+      b.finished += list.filter((s) => s.done).length;
+      byDay.set(k, b);
+    }
   }
   if (!isFinite(lo)) {
     // Nothing in the window: still show the days it covers, so the chart keeps its shape.
@@ -476,13 +503,15 @@ export const valueFor = (row, metric) =>
 /* 24 buckets, one per local hour, summed over the window. */
 export function hourHistogram(runs, nowMs = Date.now()) {
   const hours = Array.from({ length: 24 }, (_, h) => ({ h, value: 0, tips: 0, live: 0 }));
-  for (const r of runs) {
-    const ms = r.splits.reduce((a, s) => a + s.elapsed, 0);
-    const at = r.endedAt || nowMs;
+  const add = (at, value, tips) => {
     const h = new Date(at).getHours();
-    hours[h].value += ms;
-    hours[h].tips += r.splits.length;
-    if (r.live) hours[h].live = 1;
+    hours[h].value += value;
+    hours[h].tips += tips;
+  };
+  for (const r of runs) {
+    if (r.kind === "point") for (const s of r.splits) add(splitAt(r, s, nowMs), s.elapsed, 1);
+    else add(r.endedAt || nowMs, r.splits.reduce((a, s) => a + s.elapsed, 0), r.splits.length);
+    if (r.live) hours[new Date(r.endedAt || nowMs).getHours()].live = 1;
   }
   return hours;
 }
@@ -493,7 +522,10 @@ export const hourLabel = (h) => `${String(h).padStart(2, "0")}:00`;
    that is still in progress does not look like a broken streak) and "best" all-time. */
 export function streaks(runs, nowMs = Date.now()) {
   const days = new Set();
-  for (const r of runs) days.add(dayBars(r.endedAt || nowMs));
+  for (const r of runs) {
+    if (r.kind === "point") for (const s of r.splits) days.add(dayBars(splitAt(r, s, nowMs)));
+    else days.add(dayBars(r.endedAt || nowMs));
+  }
   let cur = dayBars(nowMs);
   if (!days.has(cur)) cur -= 1;
   let n = 0;

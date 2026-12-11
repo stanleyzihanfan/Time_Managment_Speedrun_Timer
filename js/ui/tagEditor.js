@@ -30,9 +30,8 @@ export function tagsInUse(tasks = [], libraryEntries = []) {
   return [...map.values()].sort((a, b) => order.indexOf(a.color) - order.indexOf(b.color) || a.name.localeCompare(b.name));
 }
 
-export function makeTagEditor({ tags = [], suggest = () => [], label = "Tags", onChange = () => {} } = {}) {
-  const root = document.createElement("div");
-  root.className = "tagEditor";
+/* The editor as markup rather than an element, for dialogs that index.html already declares. */
+export function buildTagEditor(root, { tags = [], suggest = () => [], label = "Tags", onChange = () => {} } = {}) {
   const parts = tagEditorParts({ suggest, onChange });
   root.innerHTML = parts.html;
   const head = [...root.children].find((c) => c.classList.contains("label"));
@@ -45,4 +44,10 @@ export function makeTagEditor({ tags = [], suggest = () => [], label = "Tags", o
     set: (list) => parts.set(root, list),
     repaint: () => parts.repaint(root),
   };
+}
+
+export function makeTagEditor({ tags = [], suggest = () => [], label = "Tags", onChange = () => {} } = {}) {
+  const root = document.createElement("div");
+  root.className = "tagEditor";
+  return buildTagEditor(root, { tags, suggest, label, onChange });
 }

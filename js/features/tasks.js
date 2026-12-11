@@ -1,21 +1,23 @@
 // Timer controls and per-task actions (select, finish, add/edit, delete, reset).
 import { $ } from "../core/dom.js";
-import { state, blank, replaceState, selTask, findTask, commit, mutate, save } from "../core/state.js";
-import { view, resetBulk } from "../core/view.js";
-import { live } from "../core/time.js";
-import { now, uid } from "../core/util.js";
+import { state, blank, replaceState, selTask, findTask, commit, mutate, save, nameKeyOf } from "../core/state.js";
+import { view, resetBulk, refresh } from "../core/view.js";
+import { live, fmtLong } from "../core/time.js";
+import { now, uid, esc } from "../core/util.js";
 import { nameTaken } from "../core/names.js";
-import { snapshotRun, renameInHistory } from "../core/runs.js";
+import { snapshotRun, renameInHistory, addPoint, currentStretch, store as runStore, persistRuns, LIVE_ID } from "../core/runs.js";
 import { SAVE_REASONS } from "../core/reasons.js";
 import { ask, choose } from "../ui/dialogs.js";
 import { toast } from "../ui/toast.js";
 import { setDraftTags, getDraftTags, flushPendingTag } from "./tags.js";
+import { buildTagEditor, tagsInUse } from "../ui/tagEditor.js";
 import { toggleBulkId } from "./bulk.js";
 import {
   ensureSavedBeforeDestructive, promptSaveCurrentSet, taskInLibrary, saveTaskToLibrary,
-  sendTaskToLibrary, removeTaskFromLibrary, exchangeTaskWith,
+  sendTaskToLibrary, removeTaskFromLibrary, exchangeTaskWith, libEntries,
 } from "./library.js";
 import { render, wireTaskDrag } from "../ui/render.js";
+import { drawSoon } from "../core/ticker.js";
 
 let editingId = null;
 
@@ -28,6 +30,8 @@ export function toggleRun() {
   state.running = !state.running;
   if (state.running) state.segStart = now();
   save();
+  // Starting or pausing is the one moment a user watches for: show it at the next tenth.
+  drawSoon();
 }
 
 function select(id) {
@@ -186,23 +190,187 @@ function toggleActive(id) {
   mutate(() => { t.active = t.active === false; });
 }
 
-/* Zero the time on one task. Shows an Undo toast. */
-function resetTaskTime(id) {
+/*
+ * Zero the time on one task. Before anything is thrown away it offers to keep the time as a data
+ * point in history, which is optional: Reset only / Keep this time / Cancel. A task that is not in
+ * a saved set is offered "Save to library first" once more on the way to keeping its time, so a
+ * kept point always has a set to belong to. Undo (on the toast) puts the time back and drops the
+ * point again.
+ */
+async function resetTaskTime(id) {
   const t = findTask(id);
   if (!t) return;
   if (live(t) <= 0) { toast(`"${t.name}" is already at 0:00.`); return; }
+  const choice = await choose(
+    `Reset the time on "${t.name}" (${fmtLong(live(t))})?`,
+    [
+      { id: "keep", label: "Keep this time as a data point", primary: true },
+      { id: "reset", label: "Reset only" },
+      { id: "cancel", label: "Cancel", danger: true },
+    ]
+  );
+  if (choice !== "keep" && choice !== "reset") return;
+  let kept = null;
+  if (choice === "keep") {
+    const here = findTask(id);
+    if (!here) return;
+    kept = await preparePointFor(here);
+    if (kept === false) return; // asked to save it first and cancelled: the time stays put
+  }
+  applyTaskReset(id, { keep: choice === "keep", prep: kept });
+}
+
+/* The amount a kept point should hold: now, with this segment folded in, and done if finished. */
+const timedNow = (t) => ({ elapsed: live(t), est: t.est, done: !!t.done, tags: t.tags.map((g) => ({ ...g })) });
+
+function applyTaskReset(id, { keep = false, prep = null } = {}) {
+  const t = findTask(id);
+  if (!t) return;
   const name = t.name;
+  const wasDone = !!t.done;
   let prev = 0;
+  // The point is taken after the segment is folded in, so the reset never costs the last stretch:
+  // what is stored is exactly what the reset is about to wipe.
+  let point = null;
+  let refused = null;
   mutate(() => {
     const x = findTask(id);
+    if (keep) {
+      const res = addPoint({
+        taskId: id,
+        name,
+        ...timedNow(x),
+        at: now(),
+        // LIVE_ID is the run in progress: it gets an id of its own when the next snapshot records
+        // it, so this is where it will be found (see runs.js: LIVE_ID -> the run folded after).
+        runId: (prep && prep.runId) || "",
+        reason: "reset time",
+      });
+      if (res.error) refused = res.error; else point = res.entry;
+    }
     prev = x.elapsed;
     x.elapsed = 0;
+    x.done = false;
   });
-  toast(`Reset time on "${name}".`, {
-    type: "success",
-    action: { label: "Undo", run: () => mutate(() => { const x = findTask(id); if (x) x.elapsed += prev; }) },
+  toast(
+    point
+      ? `Reset time on "${name}". Kept ${fmtLong(point.total)} as a data point${point.runId ? " in its run's history" : ""}.`
+      : refused
+        ? `Reset time on "${name}". It was not kept: ${refused}`
+        : `Reset time on "${name}".`,
+    {
+      type: point || refused ? "info" : "success",
+      action: {
+        label: "Undo",
+        run: () => {
+          if (point) {
+            const i = runStore.runs.indexOf(point);
+            if (i >= 0) { runStore.runs.splice(i, 1); persistRuns(); }
+          }
+          mutate(() => { const x = findTask(id); if (x) { x.elapsed += prev; x.done = wasDone; } });
+          refresh();
+        },
+      },
+    }
+  );
+}
+
+/*
+ * What a kept point needs before it can be stored: tags and the run it belongs to. Returns the
+ * run id to record ("" when there is none), or false when the user asked to save the task first
+ * and then cancelled. Throws nothing: a missing set is a question, not an error.
+ */
+async function preparePointFor(t) {
+  const prefs = (await pointPrefs(t)) || defaultPointPrefs(t);
+  const out = { tags: prefs.tags, runId: prefs.runId };
+  if (!taskInLibrary(t)) {
+    const saveIt = await choose(
+      `"${t.name}" is not in a saved set yet. Save it to the library before its time is kept as a data point?`,
+      [
+        { id: "save", label: "Save to library first", primary: true },
+        { id: "skip", label: "Keep it without a set" },
+        { id: "cancel", label: "Cancel", danger: true },
+      ]
+    );
+    if (saveIt === "cancel" || saveIt === null) return false;
+    if (saveIt === "save") {
+      const saved = await saveTaskToLibrary(findTask(t.id) || t);
+      if (!saved) return false;
+    }
+  }
+  return out;
+}
+
+/* ---------- "Keep this time": options ---------- */
+let pointActions = null; // the open dialog's tag editor, so submitting can read it back
+let pointFormSubmit = null;
+
+/* The defaults for re-opening the dialog: the task's live values and its run, if any. */
+function defaultPointPrefs(t) {
+  const key = nameKeyOf(t);
+  const entry = libEntries().find((e) => e.tasks.some((bp) => nameKeyOf(bp) === key));
+  const bp = entry && entry.tasks.find((x) => nameKeyOf(x) === key);
+  return { tags: bp ? bp.tags.map((g) => ({ ...g })) : t.tags.map((g) => ({ ...g })), runId: stretchRunId() || "" };
+}
+
+/* The in-progress run the point would come from (empty when nothing has been tracked yet). */
+const stretchRunId = () => (currentStretch() ? LIVE_ID : "");
+
+/* Ask about tags and the run link before keeping a time. Resolves the choice, or null. */
+function pointPrefs(t) {
+  return new Promise((res) => {
+    const dlg = $("#pointDlg");
+    const runSel = $("#pointRun");
+    const run = currentStretch();
+    runSel.innerHTML =
+      `<option value="">No run (a point on its own)</option>` +
+      (run ? `<option value="${LIVE_ID}" selected>This run${run.startedAt ? ` (since ${new Date(run.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : ""}</option>` : "");
+    runSel.disabled = !run;
+    $("#pointNote").textContent = taskInLibrary(t)
+      ? `"${t.name}" is in a saved set.`
+      : `"${t.name}" is not in a saved set yet: you will be asked whether to save it first.`;
+    const initial = defaultPointPrefs(t);
+    pointActions = buildTagEditor($("#pointTags"), {
+      tags: initial.tags,
+      suggest: () => tagsInUse(state.tasks, libEntries()),
+      label: "Tags for this point",
+    });
+    let answered = false;
+    const done = (v) => {
+      if (answered) return;
+      answered = true;
+      pointActions = null;
+      if (dlg.open) dlg.close();
+      res(v);
+    };
+    /*
+     * Its own submit handler, not the form's: `onsubmit` is one property, and two dialogs of this
+     * shape (the task form, a set's form) already use theirs. A listener here leaves them alone -
+     * and neither of them submits while this dialog is the only one open.
+     */
+    const form = $("#pointForm");
+    form.onsubmit = null;
+    if (pointFormSubmit) form.removeEventListener("submit", pointFormSubmit);
+    pointFormSubmit = (e) => {
+      e.preventDefault();
+      /*
+       * A tag typed but not confirmed still counts: before reading the list, press the editor's
+       * own "Add tag" when the box has something in it. (features/tags.js keeps that rule for the
+       * task dialog; the shared widget takes the value straight from the input.)
+       */
+      const box = $("#pointTags");
+      const input = box.querySelector(".tagName");
+      if (input && input.value.trim()) box.querySelector(".tagAdd").click();
+      done({ tags: pointActions ? pointActions.get() : [], runId: runSel.value || "" });
+    };
+    form.addEventListener("submit", pointFormSubmit);
+    $("#pointCancel").onclick = () => done(null);
+    dlg.onclose = () => done(null);
+    dlg.showModal();
   });
 }
+
+const escapeAttr = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* Reset run: delete every split and clear all times. */
 async function resetRun() {
@@ -284,6 +452,7 @@ const ICONS = {
 
 let menuTaskId = null;
 let menuOpener = null;
+let menuJustOpened = false;
 
 function menuItems(t) {
   const items = [];
@@ -304,9 +473,20 @@ function menuItems(t) {
   return items;
 }
 
+/* Is the menu on screen? (A list row's button comes before its menu in document order, so `el`
+   is a stable handle on the popover for every row.) */
+const menuOpen = () => { const el = $("#taskMenu"); return !!(el && (el.matches(":popover-open") || !el.hidden)); };
+
 function openTaskMenu(id, opener) {
   const t = state.tasks.find((x) => x.id === id);
   if (!t) return;
+  const el = $("#taskMenu");
+  // Already showing this task's menu: a second press on the same button means "close".
+  if (menuTaskId === id && menuOpener === opener && menuOpen()) { closeTaskMenu(); return; }
+  // A menu that is labelled open but is not, or one left over from a row that has been redrawn,
+  // would make the next press a silent no-op - the "it stops working after one click" report.
+  // Start from a known-closed menu, whatever state the DOM was left in.
+  resetMenuState();
   menuTaskId = id;
   menuOpener = opener;
   $("#taskMenuName").textContent = t.name;
@@ -315,9 +495,29 @@ function openTaskMenu(id, opener) {
     : `<button type="button" role="menuitem" data-menu-act="${it.act}"${it.danger ? ' class="danger"' : ""}>${it.icon}<span>${it.label}</span></button>`).join("");
   opener.setAttribute("aria-expanded", "true");
   positionMenu(opener);
-  const el = $("#taskMenu");
-  if (el.showPopover) { if (!el.matches(":popover-open")) el.showPopover(); } else el.hidden = false;
+  if (el.showPopover) el.showPopover();
+  else el.hidden = false;
+  /*
+   * Moving focus to the first item opens the menu to the keyboard straight away - but it also
+   * fires a blur, and a blur is exactly what a resumed window reports when it comes back. Do not
+   * take a blur in the first moment after opening for "the user went somewhere else".
+   */
+  menuJustOpened = true;
+  setTimeout(() => { menuJustOpened = false; }, 250);
   el.querySelector("[role='menuitem']")?.focus({ preventScroll: true });
+}
+
+/* Hide the popover and forget the menu's state, whatever half of them was left in place. */
+function resetMenuState() {
+  const el = $("#taskMenu");
+  try { if (el.matches(":popover-open")) el.hidePopover(); } catch {}
+  el.hidden = true; // the fallback for browsers without popovers
+  el.style.left = "";
+  el.style.top = "";
+  el.style.visibility = "";
+  if (menuOpener) menuOpener.setAttribute("aria-expanded", "false");
+  menuOpener = null;
+  menuTaskId = null;
 }
 
 /* Anchor under the button, nudged back inside the window on narrow screens. */
@@ -337,14 +537,7 @@ function positionMenu(opener) {
   el.style.visibility = "";
 }
 
-function closeTaskMenu() {
-  const el = $("#taskMenu");
-  if (el.matches(":popover-open")) el.hidePopover();
-  else el.hidden = true;
-  if (menuOpener) menuOpener.setAttribute("aria-expanded", "false");
-  menuOpener = null;
-  menuTaskId = null;
-}
+function closeTaskMenu() { resetMenuState(); }
 
 /*
  * The row's book button. A task that is not saved goes into a set (no questions asked when there
@@ -403,11 +596,29 @@ function initTaskMenu() {
     const i = list.indexOf(document.activeElement);
     list[(i + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]?.focus();
   });
-  // A popover is light-dismissed when you click outside; hide our state with it.
-  el.addEventListener("toggle", (e) => { if (e.newState === "closed") { menuOpener?.setAttribute("aria-expanded", "false"); menuOpener = null; menuTaskId = null; } });
+  /*
+   * Light dismiss. Browsers fire "toggle" when a popover closes on its own (Escape, a press
+   * elsewhere), but not every path reports it - a press on a row's own ... button, a press
+   * inside a closed dialog, a page restored from a freeze - so our state is also cleared by the
+   * same document listeners below. Clearing twice is harmless; failing to clear is what left the
+   * button looking broken on the next press.
+   */
+  el.addEventListener("toggle", (e) => { if (e.newState === "closed") resetMenuState(); });
+  document.addEventListener("pointerdown", (e) => {
+    if (!menuOpen()) return;
+    if (e.target.closest("#taskMenu") || e.target.closest("[data-act='more']")) return;
+    closeTaskMenu();
+  }, true);
   document.addEventListener("click", (e) => {
-    if (!menuTaskId || e.target.closest("#taskMenu") || e.target.closest("[data-act='more']")) return;
+    if (!menuOpen()) return;
+    if (e.target.closest("#taskMenu")) return;
+    // A press on a ... button is either the opener's (handled by the row, which toggles it) or
+    // another row's (the row opens its own).
+    if (e.target.closest("[data-act='more']")) return;
     closeTaskMenu();
   });
-  window.addEventListener("resize", () => { if (menuTaskId && menuOpener) positionMenu(menuOpener); });
+  // Anything that takes the window away closes it too, so it is never left open invisibly.
+  window.addEventListener("blur", () => { if (menuOpen() && !menuJustOpened) closeTaskMenu(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && menuOpen()) closeTaskMenu(); });
+  window.addEventListener("resize", () => { if (menuTaskId && menuOpener && menuOpen()) positionMenu(menuOpener); });
 }

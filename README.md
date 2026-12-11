@@ -50,6 +50,12 @@ Go to https://stanleyzihanfan.github.io/Time_Managment_Speedrun_Timer/
   custom dates), "vs previous" comparison, tag filter, per-task search and sort, chart metric and
   orientation, chart/numbers view, and one-click export or "Copy summary". The last view is
   remembered per device. See [Analytics](#analytics) below.
+- **Keeping a time (`Reset time`)** - resetting one task asks first: **Keep this time as a data
+  point / Reset only / Cancel**. Keeping it stores that task's time in history on its own - dated
+  when you kept it, with its tags, and optionally tied to the run it came from - so it shows up in
+  Analytics even when no run was ever recorded. It is never added to its run's total, so nothing
+  is counted twice, and Undo puts the time back and takes the point out again. A task that is not
+  in a saved set is offered **Save to library first** on the way. See [Saved points](#saved-points).
 - **Per-task flags** - "Don't count" removes a task from the Expected-end plan;
   "No history" keeps it out of analytics entirely.
 - **Dev mode** - nothing about it exists in a normal visit. Open with `?dev=1` and click any value
@@ -85,7 +91,8 @@ js/
     tagdata.js          Tag helpers (identity, cleaning)
     names.js            nameKey() - the one name normalizer (dupes, merge, analytics grouping)
     library.js          Saved-set store as folders: entry CRUD, members, move/exchange, hydrate
-    runs.js             Run history store, capture (snapshotRun), cap, single-point edits, series
+    runs.js             Run history store, capture (snapshotRun), addPoint, cap, single-point edits
+    migrations.js       One-time upgrades of saved data (run history schema) at startup
     aliases.js          Rename memory: old spelling -> current name, so a rename never rewrites history
     stats.js            Analytics maths: timeframes, buckets, filtering, sorting, KPI accuracy
     bulkops.js          Bulk action semantics shared by the bar and other callers
@@ -186,7 +193,8 @@ timerOrganizer.v1            live tasks + timer      (schema 3)
 timerOrganizer.library.v1    saved sets + tombstones
                              { entries: [{ id, name, isTemplate, tags, tasks: [{ id, name, est, tags }] }] }
                              a set's `tasks` are its members; each task name is in at most one set
-timerOrganizer.runs.v1       run history + tombstones (every split carries its own id)
+timerOrganizer.runs.v1       run history + tombstones (every split carries its own id);
+                             schema 2: each entry has a `kind` ("run" | "point")
 timerOrganizer.aliases.v1    rename memory, so old spellings pool into the current name
 timerOrganizer.prefs         per-device prefs (never synced)
 timerOrganizer.firebase      Firebase config
@@ -208,6 +216,34 @@ reads and writes; **Force sync now** runs one explicit two-way pass and reports 
 
 `historyCap` is a global cap on run entries; `0` and `-1` both mean keep forever.
 
+## Saved points
+
+History holds two kinds of record, told apart by `kind`:
+
+```
+{ id, kind: "run",   startedAt, endedAt, reason, total, offTrack, splits: [...] }
+{ id, kind: "point", startedAt, endedAt, reason, total, runId?, splits: [one split] }
+```
+
+A **run** is a stretch of tracking, folded on reset / library load / delete. A **point** is one
+task's time kept on its own by `Reset time` -> *Keep this time*. Points exist so a single task can
+be kept without recording (or polluting) a whole run:
+
+- a point carries its own datetime (`splits[0].at`), so it is read where it was kept even when two
+  land in the same second;
+- `runId` records the run it was taken from when there is one (`"__live__"` means the run that was
+  in progress, whose id is filled in when that run is next folded). It is knowledge only - the run
+  keeps its own totals, so the same task is never counted twice;
+- Analytics treats a point as one point, not a run (run counts, "time per run", streaks and the
+  day strip all read it by its own date); a task's points table shows it as *saved on its own*
+  with a link to its own page and, when it has one, a note of the run it came from; a run's page
+  lists the points saved out of it.
+
+Old history (no `kind`) is upgraded once at startup by `core/migrations.js`: every entry becomes
+an explicit run, an old entry with no splits is dropped (a run is only ever stored with something
+in it), and the store is stamped `schema: 2`. The readers already treat "no kind" as a run, so
+the upgrade can fail (full storage) without breaking anything and is retried next launch.
+
 ## Dev mode
 
 Dev mode exists **only while the page was opened with `?dev=1`**. It is never remembered across
@@ -228,22 +264,32 @@ Open the app with `?dev=1`. Then:
 
 ## Staying responsive
 
-The clock is not a plain `setInterval`. Everything that repeats goes through `core/ticker.js`,
-because a page that sat through a night with the display asleep used to come back unresponsive:
-its interval woke mid-callback on a frame that was never finished, and clicks stopped being
-handled until the PWA was relaunched (most often while the app sat in the pop-out window, whose
-timers Chrome throttles and then re-schedules on wake).
+The clock is not a plain `setInterval` that redraws everything. Everything that repeats goes
+through `core/ticker.js`, because a page that sat through a night with the display asleep used to
+come back unresponsive: its interval woke mid-callback on a frame that was never finished, and
+clicks stopped being handled until the PWA was relaunched (most often while the app sat in the
+pop-out window, whose timers Chrome throttles and then re-schedules on wake).
 
-- the ticker is one `setTimeout` at a time, re-armed by the callback that just ran;
-- it stops entirely while the page is hidden, and starts again on `visibilitychange`, `pageshow`
-  or `focus` (a mouse move or key press also restarts it, if anything ever slips through);
-- a tick that arrives late - after a sleep, or in a throttled background tab - only resets its
-  baseline instead of redrawing, and a normal tick repaints only when the numbers on screen
-  actually changed, so an idle page never touches the DOM;
-- the pop-out window waits until its document is complete before `#app` is moved into it, and
-  moves the app back to the main page when the window closes or on the first sign of life after a
-  wake. If a relaunch ever leaves the main page without the app, it says so instead of looking
-  merely asleep.
+The current rule is deliberately boring, because every cleverer version had a way to look frozen:
+
+- **one interval**, started at startup, never stopped, cleared or re-armed by anything - there is
+  no state a freeze or a wake can leave half-set;
+- **every tick draws**, whatever happened before it: the clock never waits for an event;
+- the interval only changes *speed*: 200 ms while the page is visible, 1 s while it is hidden or
+  in the background (Chrome throttles everything back there anyway), back to 200 ms on
+  `visibilitychange` / `pageshow` / a wake message from the pop-out window;
+- a fifth of a second is on purpose: a draw can never land between two tenths and show the last
+  tenth's digit beside the next second (which reads as a jump forward, then a fall back). Starting
+  and pausing draw at the next tenth through `drawSoon()`;
+- the draw is cheap: `updateTimes()` writes only the nodes whose text changed, so a paused page
+  costs zero DOM writes and a running one a handful per second;
+- the pop-out window waits until its document is complete before `#app` is moved into it, and moves
+  the app back to the main page when the window closes. If a relaunch ever leaves the main page
+  without the app, it says so instead of looking merely asleep.
+
+The `…` row menu keeps no state that can go stale: every press starts from a known-closed menu, a
+second press on the same button closes it, and outside presses, Escape and the window losing focus
+all close it.
 
 ## Running locally
 The app uses ES modules, so open it through a local server rather than double-clicking index.html:

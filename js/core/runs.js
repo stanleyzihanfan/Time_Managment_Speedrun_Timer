@@ -8,16 +8,33 @@ import { prefs, savePrefs } from "../features/prefs.js";
 import { setAlias, groupKey, labelFor } from "./aliases.js";
 
 /*
- * One run = one stretch of tracked time, e.g. between two resets or library loads.
- *   { id, startedAt, endedAt, reason, total, offTrack,
- *     splits: [{ id, taskId, name, est, elapsed, done, tags }] }
- * Splits only include tasks that opted into history (logHistory !== false).
- * store = { runs: [...oldest first...], tombstones: { id: deletedAt } }
+ * One entry = one stored record of tracked time. There are two kinds, told apart by `kind`:
+ *
+ *   "run"   a stretch of tracking, e.g. between two resets or library loads (the default; data
+ *           written before this existed has no `kind` and is read as one)
+ *   "point" a single point saved on its own - "Reset time" on one task - which need not belong to
+ *           any run. `runId` records the run it was taken from when there is one, so the point can
+ *           say where it came from and that run's page can list it.
+ *
+ *   { id, kind, startedAt, endedAt, reason, total, offTrack, runId?,
+ *     splits: [{ id, taskId, name, est, elapsed, done, tags, at? }] }
+ *
+ * A point saved on its own has exactly one split and its own datetime (`splits[0].at`), so points
+ * are read in the order they were saved even when two land in the same second. Splits only include
+ * tasks that opted into history (logHistory !== false).
+ * store = { runs: [...oldest first...], tombstones: { id: deletedAt } }   (one list, both kinds)
  *
  * Every split carries its own id, so one recorded point can be edited or deleted on its own
  * without touching the other tasks that shared the run.
  */
 export const store = { runs: [], tombstones: {} };
+
+/* The in-progress run is not stored at all: its id marks the shape analytics draws for it. */
+export const LIVE_ID = "__live__";
+export const isLiveId = (id) => id === LIVE_ID;
+export const isRun = (r) => !!r && !r.live && r.kind !== "point";
+export const isPoint = (r) => !!r && r.kind === "point";
+export const STORED = 2; // the saved-history schema this code writes (see migrations.js)
 
 /* ---------- persistence ---------- */
 function read() {
@@ -30,7 +47,7 @@ function read() {
 
 /* Splits written before schema 3 have no id: give each one its own on the way in. */
 export function cleanSplit(s) {
-  return {
+  const out = {
     id: String(s.id || uid()),
     taskId: String(s.taskId || ""),
     name: String(s.name || "Task").slice(0, 80),
@@ -39,10 +56,18 @@ export function cleanSplit(s) {
     done: !!s.done,
     tags: cleanTags(s.tags),
   };
+  // Only a point saved on its own carries its own datetime (a run's split is dated by the run).
+  if (s.at !== undefined) out.at = Number(s.at) || 0;
+  return out;
 }
 
+/*
+ * One stored entry. History written before `kind` existed has none: those entries are runs, and
+ * anything else in them is left exactly as it was - the migration (core/migrations.js) is what
+ * decides whether a record is a run or a point, not this cleaner, which runs on every load.
+ */
 export function cleanRun(r) {
-  return {
+  const out = {
     id: String(r.id || uid()),
     startedAt: Number(r.startedAt) || 0,
     endedAt: Number(r.endedAt) || 0,
@@ -51,6 +76,10 @@ export function cleanRun(r) {
     offTrack: Math.max(0, Number(r.offTrack) || 0),
     splits: (Array.isArray(r.splits) ? r.splits : []).map(cleanSplit),
   };
+  if (r.kind !== undefined) out.kind = r.kind === "point" ? "point" : "run";
+  // A stored point may come from a run. "" / null / undefined all mean "no run".
+  if (r.runId) out.runId = String(r.runId);
+  return out;
 }
 
 
@@ -63,7 +92,7 @@ export function loadRuns() {
 
 export function persistRuns() {
   try {
-    localStorage.setItem(RUNS_KEY, JSON.stringify(store));
+    localStorage.setItem(RUNS_KEY, JSON.stringify({ schema: STORED, runs: store.runs, tombstones: store.tombstones }));
   } catch (e) {
     console.warn("Could not save history", e);
     return false;
@@ -148,6 +177,7 @@ function foldLive(reason) {
   banked.total = state.totalAccum;
   if (!hasContent(run)) return { run: null, fresh: false };
   store.runs.push(run);
+  adoptLivePoints(run);
   enforceCap();
   persistRuns();
   changed();
@@ -157,6 +187,84 @@ function foldLive(reason) {
 /* Manual "save this run to history" without touching the live state. */
 export function captureNow(reason = "manual") {
   return snapshotRun(reason);
+}
+
+/* The stretch of live work this point would come from, if any (see liveRun). */
+export const currentStretch = () => liveRun();
+
+/*
+ * Store one point on its own - the "keep this time" half of Reset time. It is its own entry
+ * ("kind": "point"), so it exists whether or not the task is in a run at all, and it never
+ * touches the live state or any earlier record.
+ *
+ *   opts.runId  the run the point came from (the run in progress when this work was logged, once
+ *               the next snapshot records it), "" for none. Knowledge only: it is never folded
+ *               into that run's totals, so nothing is counted twice.
+ *
+ * Returns { entry, split } or { error } with a sentence to show. A task that opted out of history
+ * ("No history") is refused rather than silently stored: its time must not reach analytics.
+ */
+export function addPoint({ taskId = "", name, est = 0, elapsed = 0, done = false, tags = [], runId = "", at = now(), reason = "point" } = {}) {
+  const live = taskId ? state.tasks.find((t) => t.id === String(taskId)) : null;
+  if (live && live.logHistory === false) {
+    return { error: `"${live.name}" is marked "No history", so its time never goes into analytics.` };
+  }
+  const clean = String(name || "").trim().slice(0, 80);
+  if (!clean) return { error: "Pick a task first." };
+  const split = cleanSplit({
+    id: uid(), taskId, name: clean, est, elapsed, done, tags, at: Number(at) || now(),
+  });
+  const entry = {
+    id: uid(),
+    kind: "point",
+    startedAt: split.at,
+    endedAt: split.at,
+    reason: String(reason || "point"),
+    total: split.elapsed,
+    offTrack: 0,
+    ...(runId ? { runId: String(runId) } : {}),
+    splits: [split],
+  };
+  store.runs.push(entry);
+  store.runs.sort((a, b) => (a.endedAt || 0) - (b.endedAt || 0));
+  enforceCap();
+  persistRuns();
+  changed();
+  return { entry, split, run: entry };
+}
+
+function pointDates(entryOrId) {
+  const entry = typeof entryOrId === "string" ? findRun(entryOrId) : entryOrId;
+  if (!isPoint(entry)) return null;
+  const at = entry.splits[0] && entry.splits[0].at;
+  return at ? [at] : [];
+}
+
+/*
+ * The points a kept point names as LIVE_ID belong to whatever run was in progress at that moment,
+ * which is the run the next snapshot records. Two guards keep a point from being attached to a run
+ * it cannot be part of: it must not be dated after that run ended, and it must not be older than
+ * the run's own window (the run the point came from ended before this one started).
+ */
+function adoptLivePoints(run) {
+  const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+  let n = 0;
+  for (const r of store.runs) {
+    if (!isPoint(r) || r.runId !== LIVE_ID) continue;
+    const [at] = pointDates(r);
+    if (!at || at > run.endedAt) continue;
+    if (run.startedAt && at < run.startedAt - 86400000) continue;
+    if (!sameDay(at, run.endedAt)) continue;
+    r.runId = run.id;
+    n++;
+  }
+  return n;
+}
+
+/* Every stored point taken from one run (so a run's page can list what was kept separately). */
+export function pointsOfRun(runId) {
+  if (!runId) return [];
+  return store.runs.filter((r) => isPoint(r) && r.runId === runId);
 }
 
 export function deleteRun(id) {
@@ -441,7 +549,8 @@ export function liveRun() {
     .filter((s) => s.elapsed > 0 || (s.done && s.est > 0) || (s.done && state.totalAccum === 0));
   const endedAt = now();
   return {
-    id: "__live__",
+    id: LIVE_ID,
+    kind: "run",
     startedAt: Math.max(lastEnd(), endedAt - fresh),
     endedAt,
     reason: "in progress",

@@ -136,20 +136,17 @@ export function wireTaskDrag(el = $("#splits")) {
   el.addEventListener("dragend", (e) => e.target.closest?.("li.split")?.classList.remove("dragging"));
 }
 
-function setDiff(el, diffMs, dec) {
-  el.textContent = fmtDiff(diffMs, dec);
-  el.className = el.className.replace(/\b(ahead|behind)\b/g, "").trim() + (diffMs > 0 ? " behind" : " ahead");
-}
-
 /*
- * What the page should be showing right now, as one string. The timer (core/ticker.js) compares
- * it between ticks and only redraws when it changed, so an idle page stops touching the DOM.
- * Every value here uses the same rounding updateTimes() writes, or the two would keep disagreeing
- * and the page would repaint on every tick.
+ * Text that is already right is not written again: every tick draws (core/ticker.js), so the
+ * cheapness of this one function is what keeps a running clock from costing a layout per tick.
  */
-export function timesKey() {
-  return `${fmt(totalTime())}|${fmt(liveOff())}|${state.selectedId}|${state.running}|${fmt(remainingTotal())}|${
-    state.tasks.map((t) => (t.done || live(t) > 0 ? fmt(live(t)) : fmt(t.est))).join(",")}`;
+function setText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
+
+function setDiff(el, diffMs, dec, text = fmtDiff(diffMs, dec)) {
+  setText(el, text);
+  // Only touch the class list when it would change: className writes force style recalculation.
+  const cls = el.className.replace(/\b(ahead|behind)\b/g, "").trim() + (diffMs > 0 ? " behind" : " ahead");
+  if (cls !== el.className) el.className = cls;
 }
 
 /* Cheap update of the numbers only (the timer calls this a few times a second). */
@@ -161,31 +158,31 @@ export function updateTimes() {
     const r = refs[t.id];
     if (!r) continue;
     if (t.done || el > 0) {
-      r.time.textContent = fmt(el);
-      r.time.classList.remove("dim");
+      setText(r.time, fmt(el));
+      if (r.time.classList.contains("dim")) r.time.classList.remove("dim");
       setDiff(r.diff, el - t.est);
     } else {
-      r.time.textContent = fmt(t.est);
-      r.time.classList.add("dim");
-      r.diff.textContent = "";
+      setText(r.time, fmt(t.est));
+      if (!r.time.classList.contains("dim")) r.time.classList.add("dim");
+      setText(r.diff, "");
     }
   }
   const off = liveOff();
-  refs.off.time.textContent = fmt(off);
-  if (off > 0) setDiff(refs.off.diff, off); else refs.off.diff.textContent = "";
+  setText(refs.off.time, fmt(off));
+  if (off > 0) setDiff(refs.off.diff, off); else setText(refs.off.diff, "");
 
   const totalEl = $("#total");
-  if (totalEl && !totalEl.classList.contains("editing")) totalEl.textContent = fmt(totalTime());
-  $("#endTime").textContent = remaining > 0
+  if (totalEl && !totalEl.classList.contains("editing")) setText(totalEl, fmt(totalTime()));
+  setText($("#endTime"), remaining > 0
     ? new Date(now() + remaining).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : "--:--";
-  $("#endIn").textContent = remaining > 0 ? `in ${fmt(remaining)}` : "nothing left in the plan";
+    : "--:--");
+  setText($("#endIn"), remaining > 0 ? `in ${fmt(remaining)}` : "nothing left in the plan");
 
   const t = selTask();
   const cur = t ? live(t) : off;
   const est = t ? t.est : 0;
-  $("#curName").textContent = t ? t.name : "Off-Track";
-  $("#curTime").textContent = fmt(cur, true);
+  setText($("#curName"), t ? t.name : "Off-Track");
+  setText($("#curTime"), fmt(cur, true));
   const cd = $("#curDiff");
-  if (cur > 0) setDiff(cd, cur - est, true); else cd.textContent = "";
+  if (cur > 0) setDiff(cd, cur - est, true); else setText(cd, "");
 }

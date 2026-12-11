@@ -1,8 +1,8 @@
 // Entry point: wires the modules together and starts the app.
 import { subscribe } from "./core/state.js";
 import { setRenderer } from "./core/view.js";
-import { render, updateTimes, timesKey } from "./ui/render.js";
-import { initTicker, startTicker } from "./core/ticker.js";
+import { render, updateTimes } from "./ui/render.js";
+import { initTicker, startTicker, drawSoon } from "./core/ticker.js";
 import { showPendingToast } from "./ui/toast.js";
 import { applyPrefs, initPrefs } from "./features/prefs.js";
 import { initTasks } from "./features/tasks.js";
@@ -15,11 +15,14 @@ import { initSettings } from "./features/settings.js";
 import { initSync, schedulePush } from "./features/sync.js";
 import { onKey } from "./features/keys.js";
 import { initRuns } from "./core/runs.js";
+import { runMigrations } from "./core/migrations.js";
 import { loadAliases } from "./core/aliases.js";
 import { initLibrary } from "./features/library.js";
 import { initAnalytics } from "./features/analytics.js";
 import { initInspector } from "./features/inspector.js";
 
+// Saved data is upgraded in place first, so every store below only ever sees the current shape.
+runMigrations();
 // History, aliases and library must be loaded before anything renders or captures.
 initRuns();
 loadAliases();
@@ -49,12 +52,15 @@ applyPrefs();
 render();
 updatePopUI();
 /*
- * The clock used to be a plain setInterval(updateTimes, 100). It now goes through core/ticker.js,
- * which pauses while the page is hidden and redraws nothing when the numbers did not change: a
- * page that was frozen overnight comes back to a clean frame instead of a stale one.
+ * The clock runs through core/ticker.js: one interval that always draws (so it can never look
+ * frozen, awake or in the pop-out), slower only while the page is hidden. updateTimes() writes
+ * nothing for a value that is already on screen, so the cost per tick is a few comparisons.
  */
-initTicker({ draw: updateTimes, keys: timesKey });
+initTicker({ draw: updateTimes });
 startTicker();
+// The clock shows the tenths, so it is only ever drawn on a tenth boundary (see ticker.js).
+updateTimes();
+drawSoon();
 initSync();
 showPendingToast();
 
