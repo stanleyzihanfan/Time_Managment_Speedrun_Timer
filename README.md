@@ -16,12 +16,19 @@ Go to https://stanleyzihanfan.github.io/Time_Managment_Speedrun_Timer/
     another folder), or use **Exchange with…** to swap two tasks between the sets that hold them.
     A task in no set that is dropped onto a set simply joins it.
   - **Saving** - with no sets yet, one click of the book icon files the task in a set of its own;
-    after that the book icon asks where it should go.
+    after that the book icon asks where it should go, and **＋ New set** asks for the set's name
+    (the task's name is filled in, ready to accept or retype) rather than naming it silently.
 - **Per-task controls** - each row carries two buttons: a book icon that puts the task into a set
   or changes the set it is in (gold, with the set's name under it, when the task is already
   filed), and a `…` menu holding Edit, Count in plan, Reset time, Reopen, Move to another set,
   Remove from its set, Exchange with and Delete. Long rows stay quiet instead of showing five
   buttons each.
+- **Deleting a task offers to keep it** - a task that is not in a saved set yet is never deleted
+  in passing: the question is *Save to library first / Delete without saving / Cancel* (the same
+  shape as Reset run). Saving files the row in its own set (or the set you pick), or, when several
+  rows are deleted at once from the multi-select bar, saves them together as one named set. Rows
+  that are already in a set are simply refreshed there, so their set keeps the newest estimate and
+  tags; when every row is already filed the plain yes/no is asked.
 - **Analytics** - every reset / library load / delete folds the run into history. The dialog has a
   page per task and a page per run, and they link into each other:
   - **Tasks** - KPI tiles (tracked time with a daily sparkline, average vs estimate, tasks finished,
@@ -85,6 +92,7 @@ js/
     reasons.js          Why a run was recorded
     synclog.js          Sync activity log
     view.js             UI-only state: bulk mode, search text, filters
+    ticker.js           The one repeating timer: pauses when hidden, redraws only on change
     dom.js, util.js     Small helpers
   ui/
     render.js           The task list
@@ -103,7 +111,7 @@ js/
     exporter.js         CSV / JSON / Markdown / HTML builders (pure, no DOM)
     inspector.js        Dev mode: click-to-edit bindings + raw JSON editor
     prefs.js            Theme, sort, dev mode, sync switch, history cap (per device)
-    popout.js           Always-on-top pop-out window
+    popout.js           Always-on-top pop-out window (waits for the window to be live, comes home on wake)
     settings.js         Settings dialog
     sync.js             Firestore sync: live doc + per-item library/history with tombstones
     io.js               Export / import JSON
@@ -217,6 +225,25 @@ Open the app with `?dev=1`. Then:
   aliases as one JSON object; it is validated through the normal sanitizer, so bad input changes
   nothing
 - the pencil next to a task name edits the name (the row itself still selects the task)
+
+## Staying responsive
+
+The clock is not a plain `setInterval`. Everything that repeats goes through `core/ticker.js`,
+because a page that sat through a night with the display asleep used to come back unresponsive:
+its interval woke mid-callback on a frame that was never finished, and clicks stopped being
+handled until the PWA was relaunched (most often while the app sat in the pop-out window, whose
+timers Chrome throttles and then re-schedules on wake).
+
+- the ticker is one `setTimeout` at a time, re-armed by the callback that just ran;
+- it stops entirely while the page is hidden, and starts again on `visibilitychange`, `pageshow`
+  or `focus` (a mouse move or key press also restarts it, if anything ever slips through);
+- a tick that arrives late - after a sleep, or in a throttled background tab - only resets its
+  baseline instead of redrawing, and a normal tick repaints only when the numbers on screen
+  actually changed, so an idle page never touches the DOM;
+- the pop-out window waits until its document is complete before `#app` is moved into it, and
+  moves the app back to the main page when the window closes or on the first sign of life after a
+  wake. If a relaunch ever leaves the main page without the app, it says so instead of looking
+  merely asleep.
 
 ## Running locally
 The app uses ES modules, so open it through a local server rather than double-clicking index.html:

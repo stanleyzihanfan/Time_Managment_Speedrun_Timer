@@ -141,7 +141,18 @@ function setDiff(el, diffMs, dec) {
   el.className = el.className.replace(/\b(ahead|behind)\b/g, "").trim() + (diffMs > 0 ? " behind" : " ahead");
 }
 
-/* Cheap update of the numbers only (runs every 100ms). */
+/*
+ * What the page should be showing right now, as one string. The timer (core/ticker.js) compares
+ * it between ticks and only redraws when it changed, so an idle page stops touching the DOM.
+ * Every value here uses the same rounding updateTimes() writes, or the two would keep disagreeing
+ * and the page would repaint on every tick.
+ */
+export function timesKey() {
+  return `${fmt(totalTime())}|${fmt(liveOff())}|${state.selectedId}|${state.running}|${fmt(remainingTotal())}|${
+    state.tasks.map((t) => (t.done || live(t) > 0 ? fmt(live(t)) : fmt(t.est))).join(",")}`;
+}
+
+/* Cheap update of the numbers only (the timer calls this a few times a second). */
 export function updateTimes() {
   if (!refs.off) return;
   const remaining = remainingTotal(); // inactive tasks are excluded inside

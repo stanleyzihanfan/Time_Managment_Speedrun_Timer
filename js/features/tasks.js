@@ -7,11 +7,14 @@ import { now, uid } from "../core/util.js";
 import { nameTaken } from "../core/names.js";
 import { snapshotRun, renameInHistory } from "../core/runs.js";
 import { SAVE_REASONS } from "../core/reasons.js";
-import { ask } from "../ui/dialogs.js";
+import { ask, choose } from "../ui/dialogs.js";
 import { toast } from "../ui/toast.js";
 import { setDraftTags, getDraftTags, flushPendingTag } from "./tags.js";
 import { toggleBulkId } from "./bulk.js";
-import { ensureSavedBeforeDestructive, taskInLibrary, sendTaskToLibrary, removeTaskFromLibrary, exchangeTaskWith } from "./library.js";
+import {
+  ensureSavedBeforeDestructive, promptSaveCurrentSet, taskInLibrary, saveTaskToLibrary,
+  sendTaskToLibrary, removeTaskFromLibrary, exchangeTaskWith,
+} from "./library.js";
 import { render, wireTaskDrag } from "../ui/render.js";
 
 let editingId = null;
@@ -99,10 +102,63 @@ function submitTask(e) {
 }
 
 /* ---------- Per-task actions ---------- */
+/*
+ * Deleting a task is the one destructive action that drops it from your plan for good - and it is
+ * usually a routine click at the END of a run, when the rows you left unfiled are the ones you
+ * improvised. So ask before it goes, exactly like Reset run does:
+ *
+ *   Save to library first (primary) / Delete without saving / Cancel (danger)
+ *
+ * Tasks that are already in a saved set are refreshed there first, so the set holds them as they
+ * stand now. When every task is already filed, nothing can be lost and the plain yes/no is asked.
+ * Resolves true only when the delete may go ahead.
+ */
+export async function confirmTaskDelete(tasks) {
+  const list = (tasks || []).map((t) => (t && t.id ? findTask(t.id) : null)).filter(Boolean);
+  if (!list.length) return false;
+  const unfiled = list.filter((t) => !taskInLibrary(t));
+  const many = list.length > 1;
+  const head = many ? `Delete ${list.length} tasks?` : `Delete "${list[0].name}"?`;
+  if (!unfiled.length) return ask(head, "Delete");
+  const saveBtn = unfiled.length === 1 ? "Save to library first" : `Save ${unfiled.length} tasks to library first`;
+  const choice = await choose(
+    `${head} ${many ? `${unfiled.length} of them are` : "It is"} not saved to the library yet. Save ${unfiled.length === 1 ? "it" : "them"} to a set first?`,
+    [
+      { id: "save", label: saveBtn, primary: true },
+      { id: "skip", label: "Delete without saving" },
+      { id: "cancel", label: "Cancel", danger: true },
+    ]
+  );
+  if (choice === "cancel" || choice === null) return false;
+  if (choice !== "save") return true;
+  if (!(await saveTasksBeforeDelete(list))) return false; // cancelled the name prompt -> the tasks stay
+  return true;
+}
+
+/* File the rows being deleted. Files that are already in a set are simply refreshed in place. */
+async function saveTasksBeforeDelete(list) {
+  const unfiled = list.filter((t) => !taskInLibrary(t));
+  for (const t of list) if (taskInLibrary(t)) saveTaskToLibrary(t);
+  if (!unfiled.length) return true;
+  /*
+   * One unfiled row keeps the book button's own behaviour (its set, or the picker when sets exist);
+   * several rows are saved together as one named set, which is the shape a run usually has.
+   */
+  if (unfiled.length === 1) return !!(await saveTaskToLibrary(unfiled[0]));
+  const entry = await promptSaveCurrentSet({ presetName: `Deleted ${new Date().toLocaleDateString()}`, tasks: unfiled });
+  if (!entry) return false;
+  toast(`Saved ${unfiled.length} tasks to "${entry.name}".`, { type: "success" });
+  return true;
+}
+
+/* The row menu's Delete, and the multi-select bar's Delete, both come through here. */
 async function deleteTask(id) {
   const t = findTask(id);
-  if (!t || !(await ask(`Delete "${t.name}"?`, "Delete"))) return;
+  if (!t) return;
+  const name = t.name;
+  if (!(await confirmTaskDelete([t]))) return;
   deleteTasks([id]);
+  toast(`Deleted "${name}".`, { type: "success" });
 }
 
 /* Delete any number of tasks as one history-consistent step. */

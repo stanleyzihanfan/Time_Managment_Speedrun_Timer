@@ -3,11 +3,16 @@ import { now } from "./util.js";
 
 export function fmt(ms, dec) {
   ms = Math.max(0, ms);
-  const tenths = Math.floor(ms / 100) % 10;
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
+  // A tenth of a second is not a unit anyone waits for: past the first tenth of a second the run
+  // has been going for a second in every way that shows. Flooring made the clock read a whole
+  // second behind the real elapsed time for the length of every second - ~0.9s of everything
+  // shown, and on the total for the length of the run.
+  const secs = Math.round(ms / 100) / 10;
+  const tenths = dec ? Math.floor(ms / 100) % 10 : 0;
+  const whole = Math.floor(secs);
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = whole % 60;
   const ss = String(s).padStart(2, "0");
   let out = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
   if (dec) out += "." + tenths;

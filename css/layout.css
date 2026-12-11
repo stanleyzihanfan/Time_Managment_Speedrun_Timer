@@ -1,6 +1,8 @@
 /* Main page layout: header clock, current split, controls, list bar, split list. */
 main { max-width: 640px; margin: 0 auto; padding: 16px; }
 .popNote { padding: 24px 16px; text-align: center; color: var(--muted); }
+/* Shown only when this page has been left without the app (see popout.js): keep it readable. */
+.popNote #popStuck { max-width: 360px; margin: 4px auto 0; }
 
 .clock { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .stat { display: flex; flex-direction: column; }

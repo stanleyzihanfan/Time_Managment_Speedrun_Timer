@@ -44,9 +44,13 @@ export function tasksToSave() {
 /* Every tag known to the app: tasks and sets (for the "existing tags" suggestions). */
 const tagPool = () => tagsInUse(state.tasks, entries());
 
-/* "Save current set" from the toolbar/library dialog. Returns the new entry or null. */
-export async function promptSaveCurrentSet({ presetName } = {}) {
-  const tasks = tasksToSave();
+/*
+ * "Save current set" from the toolbar/library dialog. Returns the new entry or null.
+ * `tasks` saves exactly those rows instead of "the selection, or everything shown" - the delete
+ * prompt files the rows about to be deleted through it, so only those end up in the set.
+ */
+export async function promptSaveCurrentSet({ presetName, tasks: only = null } = {}) {
+  const tasks = only && only.length ? only : tasksToSave();
   if (!tasks.length) { toast("There are no tasks to save yet."); return null; }
   const suggestion = presetName || (view.bulk && bulkSel.size ? `Selected ${tasks.length} tasks` : `Set of ${tasks.length}`);
   const name = await askText(`Name for this set of ${tasks.length} task${tasks.length === 1 ? "" : "s"}`, { value: suggestion, ok: "Save set" });
@@ -421,13 +425,21 @@ function submitSet(ev) {
 }
 
 /* ---------- choose a set (Move / Add to…) ---------- */
+/*
+ * "New set" from anywhere a task is being filed: ask for the name (the task's own name is filled
+ * in, ready to accept or retype) and make the set. Returns its id, or null when cancelled. The two
+ * callers below keep their own bookkeeping of what was created.
+ */
+async function askNewSetName(suggestion) {
+  const name = await askText("Name for the new set", { value: suggestion, ok: "Create set" });
+  if (!name) return null;
+  return lib.createEntry(lib.uniqueEntryName(name, null), [], { beforeSave: (id) => view.libOpen.add(id) }).id;
+}
+
 let pickedNewSet = null;
 async function newSetFor(taskName) {
-  const name = await askText(`Name the new set for “${taskName}”`, { value: taskName, ok: "Create set" });
-  if (!name) return null;
-  const e = lib.createEntry(lib.uniqueEntryName(name, null), [], { beforeSave: (id) => view.libOpen.add(id) });
-  pickedNewSet = e.id;
-  return e.id;
+  pickedNewSet = await askNewSetName(taskName);
+  return pickedNewSet;
 }
 
 async function pickSet(taskName, { except = null, title = "Add to a set" } = {}) {
@@ -439,7 +451,7 @@ async function pickSet(taskName, { except = null, title = "Add to a set" } = {})
       label: esc(e.name),
       sub: `${e.tasks.length} task${e.tasks.length === 1 ? "" : "s"}`,
     })),
-    { id: NEW, label: "＋ New set named after this task", sub: "creates an empty set and puts the task in it" },
+    { id: NEW, label: "＋ New set", sub: "you name it next; this task goes into it" },
   ];
   pickedNewSet = null;
   const res = await picker(title, {
@@ -569,7 +581,7 @@ function renderSend() {
        <div class="row wrap">
          <button type="button" id="sendRefresh"${home ? "" : " hidden"}>Refresh its estimate and tags</button>
          <button type="button" id="sendRemove" class="danger"${home ? "" : " hidden"}>Remove from its set</button>
-         <button type="button" id="sendNew" class="primary">＋ New set named after this task</button>
+         <button type="button" id="sendNew" class="primary">＋ New set…</button>
        </div>`;
     return;
   }
@@ -591,7 +603,7 @@ function renderSend() {
     : `<p class="muted small">Click tasks to put them in this set. Click again to take one back out.</p><ul class="sendList">${rows}</ul>`;
 }
 
-function onSendClick(ev) {
+async function onSendClick(ev) {
   const b = ev.target.closest("button");
   if (!b) return;
   const task = view.sendTaskId ? state.tasks.find((t) => t.id === view.sendTaskId) : null;
@@ -599,10 +611,27 @@ function onSendClick(ev) {
   if (b.id === "sendNew" && task) {
     const home = lib.setOfTask(task);
     if (home) { toast(`“${task.name}” is already in “${home.name}”.`, "info"); return; }
-    const e = entries().find((x) => nameKey(x.name) === nameKey(task.name))
-      || lib.createEntry(lib.uniqueEntryName(task.name, null), [], { beforeSave: (id) => view.libOpen.add(id) });
-    lib.addMember(e.id, task);
-    toast(`Added “${task.name}” to “${e.name}”.`, { type: "success" });
+    // A set already named after the task is the one to use (filing it there needs no question);
+    // otherwise ask for a name, with the task's own name already in the box.
+    const sameName = entries().find((x) => nameKey(x.name) === nameKey(task.name));
+    if (sameName) {
+      lib.addMember(sameName.id, task);
+      toast(`Added “${task.name}” to “${sameName.name}”.`, { type: "success" });
+      $("#sendDlg").close();
+      afterLibraryChange();
+      return;
+    }
+    // Nothing named after the task yet: ask for a name (the task's own name is filled in) and
+    // make the set, then put the task in it.
+    b.disabled = true;
+    const id = await askNewSetName(task.name);
+    b.disabled = false;
+    if (!id) return; // the name prompt was cancelled: the set picker stays open
+    const created = lib.findEntry(id);
+    const now = liveTask(task);
+    if (!created || !now) return;
+    lib.addMember(created.id, now);
+    toast(`Added “${now.name}” to “${created.name}”.`, { type: "success" });
     $("#sendDlg").close();
     afterLibraryChange();
     return;

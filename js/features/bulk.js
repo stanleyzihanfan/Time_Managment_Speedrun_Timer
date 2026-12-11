@@ -1,5 +1,6 @@
 // Multi-select mode: clicking rows toggles them; the bar applies one action to all of them.
 import { $ } from "../core/dom.js";
+import { state } from "../core/state.js";
 import { view, bulkSel, refresh } from "../core/view.js";
 import { askEst } from "../ui/dialogs.js";
 import { visibleTasks } from "./listbar.js";
@@ -43,7 +44,10 @@ async function run(act) {
   if (!ids.size) return;
   if (act === "del") {
     // Imported lazily: tasks.js imports toggleBulkId from here, so a static import would cycle.
-    const { deleteTasks } = await import("./tasks.js");
+    // The question comes first (the same save-to-library offer a single row's Delete gets), and
+    // a cancelled answer leaves the selection alone so nothing picked is lost.
+    const { confirmTaskDelete, deleteTasks } = await import("./tasks.js");
+    if (!(await confirmTaskDelete([...ids].map((id) => state.tasks.find((t) => t.id === id))))) return;
     deleteTasks([...ids]);
     bulkSel.clear();
     refresh();

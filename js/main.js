@@ -1,7 +1,8 @@
 // Entry point: wires the modules together and starts the app.
 import { subscribe } from "./core/state.js";
 import { setRenderer } from "./core/view.js";
-import { render, updateTimes } from "./ui/render.js";
+import { render, updateTimes, timesKey } from "./ui/render.js";
+import { initTicker, startTicker } from "./core/ticker.js";
 import { showPendingToast } from "./ui/toast.js";
 import { applyPrefs, initPrefs } from "./features/prefs.js";
 import { initTasks } from "./features/tasks.js";
@@ -39,11 +40,21 @@ initPopout();
 initSettings();
 initInspector();
 document.addEventListener("keydown", onKey);
+// While the pop-out holds #app, this document must not answer Space / Enter as well: one press
+// would then start and pause the timer in the same instant.
+document.addEventListener("timerorganizer:popout", () => document.removeEventListener("keydown", onKey));
+document.addEventListener("timerorganizer:unpop", () => document.addEventListener("keydown", onKey));
 
 applyPrefs();
 render();
 updatePopUI();
-setInterval(updateTimes, 100);
+/*
+ * The clock used to be a plain setInterval(updateTimes, 100). It now goes through core/ticker.js,
+ * which pauses while the page is hidden and redraws nothing when the numbers did not change: a
+ * page that was frozen overnight comes back to a clean frame instead of a stale one.
+ */
+initTicker({ draw: updateTimes, keys: timesKey });
+startTicker();
 initSync();
 showPendingToast();
 
