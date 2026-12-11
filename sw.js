@@ -1,4 +1,4 @@
-const CACHE = "timer-organizer-v8";
+const CACHE = "timer-organizer-v9";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "css/theme.css", "css/base.css", "css/layout.css", "css/tags.css", "css/dialogs.css", "css/features.css", "css/analytics.css", "css/sets.css", "css/responsive.css",

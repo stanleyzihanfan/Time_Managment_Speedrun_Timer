@@ -264,28 +264,20 @@ Open the app with `?dev=1`. Then:
 
 ## Staying responsive
 
-The clock is not a plain `setInterval` that redraws everything. Everything that repeats goes
-through `core/ticker.js`, because a page that sat through a night with the display asleep used to
-come back unresponsive: its interval woke mid-callback on a frame that was never finished, and
-clicks stopped being handled until the PWA was relaunched (most often while the app sat in the
-pop-out window, whose timers Chrome throttles and then re-schedules on wake).
+The clock is a plain `setInterval(updateTimes, 100)` (`core/ticker.js`), started once at startup
+and never slowed, stopped or re-armed - the same rate the app has always used, so the tenths step
+smoothly in the main window and in the pop-out alike, including while the main window is behind
+other apps. Ticks are never held back for looking "late", and the tick does not stop when a
+document reports itself hidden: the pop-out exists so the app can sit behind other windows, so a
+clock that is only right while the main window is in front would be the wrong clock.
 
-The current rule is deliberately boring, because every cleverer version had a way to look frozen:
+What makes ten ticks a second cheap is the draw, not the rate: `updateTimes()` writes only the
+nodes whose text changed, so a paused timer costs zero writes and a running one costs a handful
+of text updates per second.
 
-- **one interval**, started at startup, never stopped, cleared or re-armed by anything - there is
-  no state a freeze or a wake can leave half-set;
-- **every tick draws**, whatever happened before it: the clock never waits for an event;
-- the interval only changes *speed*: 200 ms while the page is visible, 1 s while it is hidden or
-  in the background (Chrome throttles everything back there anyway), back to 200 ms on
-  `visibilitychange` / `pageshow` / a wake message from the pop-out window;
-- a fifth of a second is on purpose: a draw can never land between two tenths and show the last
-  tenth's digit beside the next second (which reads as a jump forward, then a fall back). Starting
-  and pausing draw at the next tenth through `drawSoon()`;
-- the draw is cheap: `updateTimes()` writes only the nodes whose text changed, so a paused page
-  costs zero DOM writes and a running one a handful per second;
-- the pop-out window waits until its document is complete before `#app` is moved into it, and moves
-  the app back to the main page when the window closes. If a relaunch ever leaves the main page
-  without the app, it says so instead of looking merely asleep.
+The pop-out window waits until its document is complete before `#app` is moved into it, and moves
+the app back to the main page when the window closes. If a relaunch ever leaves the main page
+without the app, it says so instead of looking merely asleep.
 
 The `…` row menu keeps no state that can go stale: every press starts from a known-closed menu, a
 second press on the same button closes it, and outside presses, Escape and the window losing focus

@@ -2,7 +2,7 @@
 import { subscribe } from "./core/state.js";
 import { setRenderer } from "./core/view.js";
 import { render, updateTimes } from "./ui/render.js";
-import { initTicker, startTicker, drawSoon } from "./core/ticker.js";
+import { initTicker, startTicker } from "./core/ticker.js";
 import { showPendingToast } from "./ui/toast.js";
 import { applyPrefs, initPrefs } from "./features/prefs.js";
 import { initTasks } from "./features/tasks.js";
@@ -52,15 +52,13 @@ applyPrefs();
 render();
 updatePopUI();
 /*
- * The clock runs through core/ticker.js: one interval that always draws (so it can never look
- * frozen, awake or in the pop-out), slower only while the page is hidden. updateTimes() writes
- * nothing for a value that is already on screen, so the cost per tick is a few comparisons.
+ * The clock is setInterval(updateTimes, 100), started once and never slowed down - the same rate
+ * the app always used. updateTimes() writes only the nodes whose text changed, so the rate costs
+ * nothing when the timer is paused and very little when it runs.
  */
 initTicker({ draw: updateTimes });
 startTicker();
-// The clock shows the tenths, so it is only ever drawn on a tenth boundary (see ticker.js).
 updateTimes();
-drawSoon();
 initSync();
 showPendingToast();
 
