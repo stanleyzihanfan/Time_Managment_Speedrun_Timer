@@ -304,6 +304,7 @@ async function preparePointFor(t) {
 /* ---------- "Keep this time": options ---------- */
 let pointActions = null; // the open dialog's tag editor, so submitting can read it back
 let pointFormSubmit = null;
+let pointShow = null;      // shows the dialog (or re-runs it once a close in progress finishes)
 
 /* The defaults for re-opening the dialog: the task's live values and its run, if any. */
 function defaultPointPrefs(t) {
@@ -319,6 +320,8 @@ const stretchRunId = () => (currentStretch() ? LIVE_ID : "");
 /* Ask about tags and the run link before keeping a time. Resolves the choice, or null. */
 function pointPrefs(t) {
   return new Promise((res) => {
+    /* Opens the dialog, unless one is still closing: then the close finishes and re-asks. */
+    const show = () => { if (!dlg.open && !answered) dlg.showModal(); };
     const dlg = $("#pointDlg");
     const runSel = $("#pointRun");
     const run = currentStretch();
@@ -364,9 +367,23 @@ function pointPrefs(t) {
       done({ tags: pointActions ? pointActions.get() : [], runId: runSel.value || "" });
     };
     form.addEventListener("submit", pointFormSubmit);
+    /*
+     * The dialog may already be showing: a cancelled "Reset time" question leaves it open for the
+     * browser's own closing frames, and asking again inside those frames would call showModal() on
+     * an open dialog, which throws - and the throw would skip the question for good. Wait for the
+     * close it is still finishing.
+     */
+    pointShow = show;
     $("#pointCancel").onclick = () => done(null);
-    dlg.onclose = () => done(null);
-    dlg.showModal();
+    if (dlg.open) return;
+    dlg.onclose = () => {
+      done(null);
+      // Re-asked while the last close was finishing: now it is closed, so show it.
+      const again = pointShow;
+      pointShow = null;
+      if (again && again !== show) again();
+    };
+    show();
   });
 }
 

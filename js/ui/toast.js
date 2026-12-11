@@ -1,5 +1,5 @@
 // Toast notifications. Types: "success" (green), "error" (red), "info".
-import { $ } from "../core/dom.js";
+import { $, app } from "../core/dom.js";
 import { PENDING_TOAST_KEY } from "../core/constants.js";
 
 /*
@@ -11,11 +11,20 @@ import { PENDING_TOAST_KEY } from "../core/constants.js";
  */
 const OPEN_DIALOGS = "dialog[open]";
 
+/*
+ * The dialogs live inside #app, so in the pop-out they are in that window's document, while the
+ * toast box itself stays in the main page until a modal adopts it. Look for the open dialogs in
+ * the document holding the app (a dialog in either window is still focused the same way), falling
+ * back to the box's own page when there is no #app there.
+ */
+const appDocNow = () => (app.isConnected ? app.ownerDocument : document);
+
 function homeFor(box) {
-  const open = [...document.querySelectorAll(OPEN_DIALOGS)];
+  const doc = appDocNow();
+  const open = [...doc.querySelectorAll(OPEN_DIALOGS)];
   const target = open[open.length - 1];
   if (target && !target.contains(box)) target.appendChild(box);
-  else if (!target && box.parentElement !== document.body) document.body.appendChild(box);
+  else if (!target && box.parentElement !== doc.body) doc.body.appendChild(box);
   return !!target;
 }
 
@@ -30,7 +39,7 @@ function popoverShow(box) {
 function popoverHide(box) {
   try { if (box.hidePopover && box.matches(":popover-open")) box.hidePopover(); } catch {}
   // Nothing open any more: the box goes home so the next modal can adopt it again.
-  if (!document.querySelector(OPEN_DIALOGS)) homeFor(box);
+  if (!appDocNow().querySelector(OPEN_DIALOGS)) homeFor(box);
 }
 
 export function toast(message, { type = "info", action = null, ms } = {}) {

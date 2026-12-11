@@ -279,6 +279,24 @@ The pop-out window waits until its document is complete before `#app` is moved i
 the app back to the main page when the window closes. If a relaunch ever leaves the main page
 without the app, it says so instead of looking merely asleep.
 
+### Where things live in the pop-out
+
+Moving `#app` into another window moves *everything inside it*, so the two windows do not split
+neatly along "the app" and "its dialogs":
+
+| in the window that holds `#app` | always in the main page |
+|---|---|
+| the split list and controls, `#popBack` | `#popBtn`, `#popNote` (the "timer is in the pop-out" note), `#popStuck` |
+| **every `<dialog>`** and their contents (`#taskDlgTitle`, `#taskName`, `#anBody`, ...) | |
+| `#taskMenu`, `#toasts` | |
+
+`$()` in `core/dom.js` therefore looks in the document holding `#app` first, then the main page,
+then the document last typed in - never "the current `document`", which in the pop-out window is
+that window's own and holds none of the dialogs. `#app` itself is skipped as a scope: while a
+modal is open it is inert and `#app.querySelector` returns nothing. Anything that must find a
+dialog or a shortcut's "is one open?" answer asks the document holding `#app` (see `ui/toast.js`
+and `features/keys.js`).
+
 The `…` row menu keeps no state that can go stale: every press starts from a known-closed menu, a
 second press on the same button closes it, and outside presses, Escape and the window losing focus
 all close it.

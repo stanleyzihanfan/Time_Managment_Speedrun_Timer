@@ -1,5 +1,5 @@
 // "Always on top": moves the app into a small Document Picture-in-Picture window.
-import { $, app, ui } from "../core/dom.js";
+import { $, app, ui, trackDocs } from "../core/dom.js";
 import { applyPrefs } from "./prefs.js";
 import { onKey } from "./keys.js";
 import { toast } from "../ui/toast.js";
@@ -57,6 +57,8 @@ export async function popOut() {
     }
     w.document.title = document.title;
     applyPrefs();
+    // Input in the pop-out window must resolve dialogs back in the main page (see dom.js).
+    trackDocs();
     adopt(w);
     w.document.addEventListener("keydown", onKey);
     // A hidden pop-out means nothing repaints there; the app waits for one of these instead.
